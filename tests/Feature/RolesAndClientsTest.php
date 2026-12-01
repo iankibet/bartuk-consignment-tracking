@@ -38,7 +38,10 @@ class RolesAndClientsTest extends TestCase
         $client = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => Client::factory()->create()->id]);
         $token = $this->tokenFor($client);
 
-        $this->assertSame([], $this->stream('auth/user', 'current', [], $token)->json('user.permissions'));
+        // read-only: they may list and open BLs (scoped to their client), nothing else
+        $permissions = $this->stream('auth/user', 'current', [], $token)->json('user.permissions');
+        sort($permissions);
+        $this->assertSame(['bls', 'bls.list', 'bls.view'], $permissions);
         $this->stream('admin/clients', 'list', [], $token)->assertForbidden();
         $this->stream('admin/clients', 'create', [], $token, ['name' => 'Sneaky Ltd'])->assertForbidden();
         $this->stream('admin/users', 'list', [], $token)->assertForbidden();

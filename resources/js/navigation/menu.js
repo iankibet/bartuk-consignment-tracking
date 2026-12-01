@@ -1,6 +1,9 @@
 import {
+    Anchor,
     Building2,
     Contact,
+    FileText,
+    Ship,
     Settings,
     ScrollText,
     ShieldCheck,
@@ -20,6 +23,14 @@ import {
 //       ] },
 //   ] }
 export const menuGroups = [
+    {
+        label: 'Operations',
+        items: [
+            { label: 'Bills of lading', path: '/bls', icon: FileText, permission: 'bls.list' },
+            { label: 'Voyages', path: '/voyages', icon: Ship, permission: 'voyages.list' },
+            { label: 'Shipping lines', path: '/shipping-lines', icon: Anchor, permission: 'shipping_lines.list' },
+        ],
+    },
     {
         label: 'Workspace',
         items: [

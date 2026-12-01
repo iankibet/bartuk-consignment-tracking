@@ -1,0 +1,178 @@
+<?php
+
+namespace App\Streams\Ops;
+
+use App\Enums\BlStatus;
+use App\Enums\ClearanceRoute;
+use App\Models\Bl;
+use App\Models\Client;
+use App\Models\ShippingLine;
+use App\Models\Voyage;
+use Iankibet\Shbackend\App\Repositories\ShRepository;
+use Iankibet\Streamline\Attributes\Permission;
+use Iankibet\Streamline\Stream;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+/**
+ * Bills of lading. Staff and admins manage them; client logins can list and
+ * open their own client's BLs only (every query goes through visibleTo()).
+ */
+#[Permission('bls')]
+class BlsStream extends Stream
+{
+    #[Permission('bls.list')]
+    public function list(): Response
+    {
+        $query = $this->visible()
+            ->leftJoin('clients', 'clients.id', '=', 'bls.client_id')
+            ->leftJoin('voyages', 'voyages.id', '=', 'bls.voyage_id')
+            ->select([
+                'bls.id', 'bls.bl_number', 'bls.client_id', 'bls.clearance_route', 'bls.status',
+                'bls.eta_override', 'bls.voyage_id', 'bls.allocated_at', 'bls.created_at',
+                'clients.name as client', 'voyages.vessel_name', 'voyages.voyage_number',
+            ])
+            ->with('voyage:id,eta,ata');
+
+        if ($status = request()->input('status')) {
+            $status === 'open'
+                ? $query->where('bls.status', '!=', BlStatus::Closed->value)
+                : $query->where('bls.status', $status);
+        }
+        if ($clientId = request()->integer('client_id')) {
+            $query->where('bls.client_id', $clientId);
+        }
+
+        return $query->tableResponse(['bls.bl_number', 'clients.name', 'voyages.vessel_name', 'voyages.voyage_number', 'bls.consignee']);
+    }
+
+    /** @return array{status: string, bl: Bl, statuses: array<int, array{value: string, label: string}>} */
+    #[Permission('bls.view')]
+    public function get(?int $id = null): array
+    {
+        $bl = $this->visible()
+            ->with(['client:id,name', 'shippingLine:id,name', 'voyage', 'statusEvents.recorder:id,name'])
+            ->findOrFail($id ?? request()->integer('id'));
+
+        return ['status' => 'success', 'bl' => $bl, 'statuses' => BlStatus::options()];
+    }
+
+    /**
+     * Choices for the BL form.
+     *
+     * @return array<string, mixed>
+     */
+    #[Permission('bls.create')]
+    public function formOptions(): array
+    {
+        return [
+            'status' => 'success',
+            'clients' => Client::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'shipping_lines' => ShippingLine::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'default_free_days']),
+            'voyages' => Voyage::query()->latest('eta')->limit(200)->get(['id', 'vessel_name', 'voyage_number', 'eta'])
+                ->map(fn (Voyage $v) => ['id' => $v->id, 'name' => $v->label().($v->eta ? ' · ETA '.$v->eta->format('j M Y') : '')]),
+            'routes' => ClearanceRoute::options(),
+            'statuses' => BlStatus::options(),
+        ];
+    }
+
+    /** @return array{status: string, bl: Bl} */
+    #[Permission('bls.create')]
+    public function create(): array
+    {
+        $bl = new Bl(['created_by' => auth()->id()]);
+        $bl->fill($this->validated($bl))->save();
+        $bl->statusEvents()->create([
+            'field' => 'status', 'from_value' => null, 'to_value' => $bl->status->value,
+            'occurred_at' => now(), 'recorded_by' => auth()->id(), 'remarks' => 'BL added',
+        ]);
+        ShRepository::storeLog('bl_created', "Added BL {$bl->bl_number}", $bl);
+
+        return ['status' => 'success', 'bl' => $bl->fresh()];
+    }
+
+    /** @return array{status: string, bl: Bl} */
+    #[Permission('bls.update')]
+    public function update(?int $id = null): array
+    {
+        $bl = $this->visible()->findOrFail($id ?? request()->integer('id'));
+        $bl->fill($this->validated($bl))->save();
+        ShRepository::storeLog('bl_updated', "Updated BL {$bl->bl_number}", $bl);
+
+        return ['status' => 'success', 'bl' => $bl->fresh()];
+    }
+
+    /** @return array{status: string, bl: Bl} */
+    #[Permission('bls.change_status')]
+    public function changeStatus(?int $id = null): array
+    {
+        $bl = $this->visible()->findOrFail($id ?? request()->integer('id'));
+        $data = Validator::validate(request()->all(), [
+            'status' => ['required', Rule::enum(BlStatus::class)],
+            'occurred_at' => ['nullable', 'date', 'before_or_equal:now'],
+            'remarks' => ['nullable', 'string', 'max:2000'],
+        ], ['occurred_at.before_or_equal' => 'This can\'t be in the future.']);
+
+        $to = BlStatus::from($data['status']);
+        abort_if($to === $bl->status, 422, "The BL is already {$to->label()}.");
+
+        $bl->changeStatus($to, Carbon::parse($data['occurred_at'] ?? now()), auth()->user(), $data['remarks'] ?? null);
+        ShRepository::storeLog('bl_status_changed', "BL {$bl->bl_number} moved to {$to->label()}", $bl);
+
+        return ['status' => 'success', 'bl' => $bl->fresh()];
+    }
+
+    /** @return array{status: string, message: string} */
+    #[Permission('bls.delete')]
+    public function destroy(?int $id = null): array
+    {
+        $bl = $this->visible()->findOrFail($id ?? request()->integer('id'));
+        $bl->statusEvents()->delete();
+        $bl->delete();
+        ShRepository::storeLog('bl_deleted', "Deleted BL {$bl->bl_number}", $bl);
+
+        return ['status' => 'success', 'message' => 'BL deleted'];
+    }
+
+    /** @return Builder<Bl> */
+    private function visible(): Builder
+    {
+        return Bl::query()->visibleTo(auth()->user());
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Bl $bl): array
+    {
+        $data = Validator::validate(request()->all(), [
+            'bl_number' => ['required', 'string', 'max:50', Rule::unique('bls', 'bl_number')->ignore($bl->id)],
+            'client_id' => ['required', 'integer', Rule::exists('clients', 'id')],
+            'shipping_line_id' => ['nullable', 'integer', Rule::exists('shipping_lines', 'id')],
+            'voyage_id' => ['nullable', 'integer', Rule::exists('voyages', 'id')],
+            'mode' => ['required', Rule::in(['sea', 'air'])],
+            'clearance_route' => ['required', Rule::enum(ClearanceRoute::class)],
+            'cfs_name' => [Rule::requiredIf(request()->input('clearance_route') === ClearanceRoute::Cfs->value), 'nullable', 'string', 'max:255'],
+            'consignee' => ['nullable', 'string', 'max:255'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
+            'goods_description' => ['nullable', 'string', 'max:2000'],
+            'hs_code' => ['nullable', 'string', 'max:20'],
+            'idf_number' => ['nullable', 'string', 'max:50'],
+            'entry_number' => ['nullable', 'string', 'max:50'],
+            'entry_lodged_at' => ['nullable', 'date'],
+            'delivery_order_received_at' => ['nullable', 'date'],
+            'eta_override' => ['nullable', 'date'],
+            'remarshalling_free_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+            'storage_free_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+            'allocated_at' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+        ], ['cfs_name.required' => 'Name the CFS the cargo is going to.']);
+
+        if ($data['clearance_route'] !== ClearanceRoute::Cfs->value) {
+            $data['cfs_name'] = null;
+        }
+
+        return $data;
+    }
+}

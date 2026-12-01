@@ -1,0 +1,10 @@
+{
+    "main": "admin/shipping-lines",
+    "roles": ["admin", "staff"],
+    "label": "Shipping lines",
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"] },
+        "create": { "main": "create", "roles": ["admin", "staff"] },
+        "update": { "main": "update", "roles": ["admin", "staff"] }
+    }
+}

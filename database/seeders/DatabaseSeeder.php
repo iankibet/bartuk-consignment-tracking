@@ -2,10 +2,14 @@
 
 namespace Database\Seeders;
 
+use App\Enums\BlStatus;
+use App\Models\Bl;
 use App\Models\Client;
 use App\Models\Core\Department;
 use App\Models\Core\DepartmentPermission;
+use App\Models\ShippingLine;
 use App\Models\User;
+use App\Models\Voyage;
 use Iankibet\Shbackend\App\Repositories\RoleRepository;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
@@ -13,7 +17,8 @@ use Illuminate\Support\Arr;
 
 /**
  * Local demo data: a Super Admin with every admin permission, one agent
- * staff member, two clients and a client login for each.
+ * staff member, two clients and a client login for each, shipping lines,
+ * voyages and a few BLs at different stages.
  * Safe to re-run (everything is upserted by a natural key).
  *
  * Logins (local only, password "password"):
@@ -65,6 +70,46 @@ class DatabaseSeeder extends Seeder
                 'password' => 'password',
                 'email_verified_at' => now(),
             ]);
+        }
+
+        $this->seedShipments($steel, $foods, User::query()->where('email', 'staff@example.test')->firstOrFail());
+    }
+
+    private function seedShipments(Client $steel, Client $foods, User $staff): void
+    {
+        $lines = collect([['Mediterranean Shipping Company', 'MSC', 4], ['Maersk', 'MAERSK', 5], ['CMA CGM', 'CMA', 4]])
+            ->mapWithKeys(fn (array $l) => [$l[1] => ShippingLine::query()->updateOrCreate(['name' => $l[0]], ['code' => $l[1], 'default_free_days' => $l[2]])]);
+
+        $daniela = Voyage::query()->updateOrCreate(['vessel_name' => 'MSC Daniela', 'voyage_number' => 'NX548R'], [
+            'shipping_line_id' => $lines['MSC']->id, 'port_of_loading' => 'Shanghai',
+            'eta' => now()->subDays(6)->toDateString(), 'ata' => now()->subDays(5)->toDateString(),
+        ]);
+        $kensington = Voyage::query()->updateOrCreate(['vessel_name' => 'Maersk Kensington', 'voyage_number' => '450S'], [
+            'shipping_line_id' => $lines['MAERSK']->id, 'port_of_loading' => 'Jebel Ali',
+            'eta' => now()->addDays(4)->toDateString(), 'ata' => null,
+        ]);
+
+        $bls = [
+            ['MEDUKE5480012', $steel, $lines['MSC'], $daniela, 'icd', null, 'Hot-rolled steel coils', [BlStatus::EntryLodged, BlStatus::VesselExpected, BlStatus::Arrived, BlStatus::Discharged]],
+            ['MEDUKE5480013', $foods, $lines['MSC'], $daniela, 'cfs', 'Bollore CFS', 'Packaged rice', [BlStatus::EntryLodged, BlStatus::VesselExpected, BlStatus::Arrived]],
+            ['MAEU450S77812', $steel, $lines['MAERSK'], $kensington, 'direct', null, 'Steel billets', [BlStatus::EntryLodged, BlStatus::VesselExpected]],
+        ];
+
+        foreach ($bls as [$number, $client, $line, $voyage, $route, $cfs, $goods, $steps]) {
+            $bl = Bl::query()->firstOrNew(['bl_number' => $number]);
+            if ($bl->exists) {
+                continue;
+            }
+            $bl->fill([
+                'client_id' => $client->id, 'shipping_line_id' => $line->id, 'voyage_id' => $voyage->id,
+                'clearance_route' => $route, 'cfs_name' => $cfs, 'consignee' => $client->name, 'goods_description' => $goods,
+                'remarshalling_free_days' => $line->default_free_days, 'storage_free_days' => $line->default_free_days,
+                'allocated_at' => now()->subDays(12)->toDateString(), 'created_by' => $staff->id,
+            ])->save();
+            $bl->statusEvents()->create(['field' => 'status', 'to_value' => 'docs_received', 'occurred_at' => now()->subDays(12), 'recorded_by' => $staff->id, 'remarks' => 'BL added']);
+            foreach ($steps as $i => $step) {
+                $bl->changeStatus($step, now()->subDays(10 - 2 * $i), $staff);
+            }
         }
     }
 

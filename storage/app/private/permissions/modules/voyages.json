@@ -1,0 +1,11 @@
+{
+    "main": "admin/voyages",
+    "roles": ["admin", "staff"],
+    "label": "Voyages",
+    "description": "Vessel calls and their ETA / ATA",
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"] },
+        "create": { "main": "create", "roles": ["admin", "staff"] },
+        "update": { "main": "update", "roles": ["admin", "staff"], "description": "Includes setting ETA and ATA" }
+    }
+}

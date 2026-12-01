@@ -1,5 +1,5 @@
 <script setup>
-import { Bell, House, Menu, UserRound, X } from '@lucide/vue';
+import { Bell, FileText, House, Menu, UserRound, X } from '@lucide/vue';
 import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BrandMark from '../components/BrandMark.vue';
@@ -11,9 +11,9 @@ import UserMenu from '../components/UserMenu.vue';
 const route = useRoute();
 const mobileOpen = ref(false);
 
-// Client (importer) navigation. Their BLs and consignments are added here
-// as those screens land (CTS004+).
+// Client (importer) navigation: read-only views of their own consignments.
 const links = [
+    { label: 'Consignments', path: '/bls', icon: FileText },
     { label: 'Home', path: '/home', icon: House },
     { label: 'Notifications', path: '/notifications/all', icon: Bell },
     { label: 'Profile', path: '/profile', icon: UserRound },
