@@ -1,16 +1,96 @@
 {
     "main": "admin/settings",
-    "roles": ["admin"],
-    "description": "Application settings (Settings › Core)",
+    "roles": [
+        "admin"
+    ],
+    "description": "Application settings (Settings \u203a Core)",
     "children": {
         "notification_messages": {
             "main": "/admin/notifications",
-            "roles": ["admin"],
+            "roles": [
+                "admin"
+            ],
             "description": "Email, SMS, WhatsApp and in-app message templates",
             "children": {
-                "list": { "main": "list", "roles": ["admin"] },
-                "view": { "main": "get", "roles": ["admin"] },
-                "update": { "main": "update", "roles": ["admin"], "description": "Edit messages and channels, or reset to default", "urls": ["reset"] }
+                "list": {
+                    "main": "list",
+                    "roles": [
+                        "admin"
+                    ]
+                },
+                "view": {
+                    "main": "get",
+                    "roles": [
+                        "admin"
+                    ]
+                },
+                "update": {
+                    "main": "update",
+                    "roles": [
+                        "admin"
+                    ],
+                    "description": "Edit messages and channels, or reset to default",
+                    "urls": [
+                        "reset"
+                    ]
+                }
+            }
+        },
+        "charge_clock": {
+            "main": "/admin/charge-clock",
+            "roles": [
+                "admin"
+            ],
+            "description": "How free days are counted before remarshalling and storage charges start",
+            "children": {
+                "view": {
+                    "main": "get",
+                    "roles": [
+                        "admin"
+                    ],
+                    "urls": [
+                        "preview"
+                    ]
+                },
+                "update": {
+                    "main": "update",
+                    "roles": [
+                        "admin"
+                    ]
+                }
+            }
+        },
+        "public_holidays": {
+            "main": "/admin/public-holidays",
+            "roles": [
+                "admin"
+            ],
+            "description": "Days the charge clock skips",
+            "children": {
+                "list": {
+                    "main": "list",
+                    "roles": [
+                        "admin"
+                    ]
+                },
+                "create": {
+                    "main": "create",
+                    "roles": [
+                        "admin"
+                    ]
+                },
+                "update": {
+                    "main": "update",
+                    "roles": [
+                        "admin"
+                    ]
+                },
+                "delete": {
+                    "main": "destroy",
+                    "roles": [
+                        "admin"
+                    ]
+                }
             }
         }
     }

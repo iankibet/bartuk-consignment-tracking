@@ -33,12 +33,21 @@ const columns = computed(() => [
     { name: 'size_type', label: 'Size' },
     { name: 'status', label: 'Status' },
     { name: 'location', label: 'Location', sortable: false },
+    { name: 'charges', label: 'Charges from', sortable: false },
     { name: 'discharged_at', label: 'Discharged' },
     ...(props.bl.clearance_route === 'direct' ? [] : [{ name: 'arrived_icd_at', label: arrivalLabel.value }]),
     { name: 'ready_for_loading_at', label: 'Ready' },
     { name: 'delivered_at', label: 'Delivered' },
-    { name: 'empty_returned_at', label: 'Empty back' },
 ]);
+
+// remarshalling / storage start, coloured by how it stands today
+const CHARGE_TONES = {
+    free: 'text-fg-muted',
+    due_soon: 'font-semibold text-amber-700 dark:text-amber-300',
+    running: 'font-semibold text-red-700 dark:text-red-300',
+    none: 'text-fg-subtle',
+};
+const CHARGE_HINTS = { due_soon: 'starts soon', running: 'running' };
 
 const tone = (status) => {
     if (['delivered', 'empty_returned', 'closed'].includes(status)) return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
@@ -170,7 +179,14 @@ const multiActions = [
                 <template #cell-arrived_icd_at="{ row }">{{ fmt(row.arrived_icd_at) }}</template>
                 <template #cell-ready_for_loading_at="{ row }">{{ fmt(row.ready_for_loading_at) }}</template>
                 <template #cell-delivered_at="{ row }">{{ fmt(row.delivered_at) }}</template>
-                <template #cell-empty_returned_at="{ row }">{{ fmt(row.empty_returned_at) }}</template>
+                <template #cell-charges="{ row }">
+                    <div v-if="row.charges?.remarshalling.starts_on || row.charges?.storage.starts_on" class="space-y-0.5 whitespace-nowrap text-xs">
+                        <p v-for="(charge, type) in row.charges" :key="type" :class="CHARGE_TONES[charge.state]" :title="CHARGE_HINTS[charge.state]">
+                            {{ type === 'remarshalling' ? 'Remarsh.' : 'Storage' }} {{ fmt(charge.starts_on) }}<span v-if="CHARGE_HINTS[charge.state]"> · {{ CHARGE_HINTS[charge.state] }}</span>
+                        </p>
+                    </div>
+                    <span v-else class="text-fg-subtle" title="Needs an arrival date and free days">—</span>
+                </template>
             </ShTable>
         </div>
 

@@ -1,6 +1,6 @@
 <script setup>
 import { ShTabs } from '@iankibetsh/sh-tailwind';
-import { Mail } from '@lucide/vue';
+import { CalendarDays, Mail, Timer } from '@lucide/vue';
 
 definePage({ meta: { title: 'Core settings' } });
 
@@ -10,6 +10,8 @@ definePage({ meta: { title: 'Core settings' } });
 // plus its pages in core/tab/<key>/ (index.vue, [slug].vue, …).
 const tabs = [
     { key: 'notification-messages', label: 'Notification messages', icon: Mail, permission: 'settings.notification_messages.list' },
+    { key: 'charge-clock', label: 'Charge clock', icon: Timer, permission: 'settings.charge_clock.view' },
+    { key: 'public-holidays', label: 'Public holidays', icon: CalendarDays, permission: 'settings.public_holidays.list' },
 ];
 </script>
 
@@ -17,7 +19,7 @@ const tabs = [
     <section>
         <div class="mb-5">
             <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Core settings</h1>
-            <p class="mt-0.5 text-sm text-fg-muted">Messages and defaults that apply across the whole workspace.</p>
+            <p class="mt-0.5 text-sm text-fg-muted">Messages, charge rules and holidays that apply across the whole workspace.</p>
         </div>
         <ShTabs :tabs="tabs" base-url="/settings/core" />
     </section>

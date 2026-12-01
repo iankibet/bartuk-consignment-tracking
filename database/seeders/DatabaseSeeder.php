@@ -11,6 +11,7 @@ use App\Models\Core\DepartmentPermission;
 use App\Models\ShippingLine;
 use App\Models\User;
 use App\Models\Voyage;
+use App\Services\ChargeClock;
 use App\Support\ContainerNumber;
 use Iankibet\Shbackend\App\Repositories\RoleRepository;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -115,6 +116,10 @@ class DatabaseSeeder extends Seeder
         }
 
         $this->seedContainers($staff);
+
+        // model events are off while seeding, so work out charge start dates here
+        ChargeClock::forget();
+        ChargeClock::current()->recalculateOpen();
     }
 
     /** A few containers per BL, at stages that match the BL. */
@@ -123,7 +128,7 @@ class DatabaseSeeder extends Seeder
         $plan = [
             // BL => [[serial, size, [statuses with days ago]]...]
             'MEDUKE5480012' => [
-                ['MSCU', '401220', '40HC', [[ContainerStatus::Discharged, 4], [ContainerStatus::RailedToIcd, 3], [ContainerStatus::AtIcd, 2]]],
+                ['MSCU', '401220', '40HC', [[ContainerStatus::Discharged, 8], [ContainerStatus::RailedToIcd, 7], [ContainerStatus::AtIcd, 6]]],
                 ['MSCU', '401221', '40HC', [[ContainerStatus::Discharged, 4], [ContainerStatus::RailedToIcd, 3], [ContainerStatus::AtIcd, 1]]],
                 ['MSCU', '401222', '40HC', [[ContainerStatus::Discharged, 4]]],
                 ['MEDU', '802310', '20GP', [[ContainerStatus::Discharged, 3]]],

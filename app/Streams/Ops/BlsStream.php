@@ -10,6 +10,7 @@ use App\Models\Container;
 use App\Models\ShippingLine;
 use App\Models\StatusEvent;
 use App\Models\Voyage;
+use App\Services\ChargeClock;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
 use Iankibet\Streamline\Stream;
@@ -103,6 +104,16 @@ class BlsStream extends Stream
     {
         $bl = $this->visible()->findOrFail($id ?? request()->integer('id'));
         $bl->fill($this->validated($bl))->save();
+
+        // the BL's free days and route feed its containers' charge start dates
+        if ($bl->wasChanged(['remarshalling_free_days', 'storage_free_days', 'clearance_route'])) {
+            $clock = ChargeClock::current();
+            foreach ($bl->containers()->get() as $container) {
+                $container->setRelation('bl', $bl);
+                $clock->apply($container);
+                $container->saveQuietly();
+            }
+        }
         ShRepository::storeLog('bl_updated', "Updated BL {$bl->bl_number}", $bl);
 
         return ['status' => 'success', 'bl' => $bl->fresh()];

@@ -58,8 +58,9 @@ export const menuGroups = [
                 label: 'Settings',
                 icon: Settings,
                 children: [
-                    // Core shows if any of its tabs is allowed (only one tab so far)
                     { label: 'Core', path: '/settings/core', permission: 'settings.notification_messages.list' },
+                    { label: 'Charge clock', path: '/settings/core/tab/charge-clock', permission: 'settings.charge_clock.view' },
+                    { label: 'Public holidays', path: '/settings/core/tab/public-holidays', permission: 'settings.public_holidays.list' },
                 ],
             },
         ],

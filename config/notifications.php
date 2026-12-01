@@ -61,4 +61,14 @@ return [
         'placeholders' => ['name', 'department', 'added_by'],
     ],
 
+    'charges_starting_soon' => [
+        'subject' => 'Charges start soon on BL {bl_number} ({client})',
+        'mail' => "Remarshalling or storage charges are about to start on BL {bl_number} for {client}:\n\n{details}\n\nClear or load these containers before then to avoid the charges.",
+        'sms' => 'BL {bl_number}: charges start soon on {count} container(s).',
+        'whatsapp' => 'BL {bl_number} ({client}): charges start soon on {count} container(s). {details}',
+        'channels' => ['database', 'mail'],
+        'action_label' => 'Open BL',
+        'action_url' => '/bls/{bl_id}',
+        'placeholders' => ['bl_number', 'client', 'count', 'details', 'bl_id'],
+    ],
 ];
