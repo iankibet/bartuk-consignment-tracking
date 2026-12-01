@@ -6,7 +6,9 @@ use App\Enums\BlStatus;
 use App\Enums\ClearanceRoute;
 use App\Models\Bl;
 use App\Models\Client;
+use App\Models\Container;
 use App\Models\ShippingLine;
+use App\Models\StatusEvent;
 use App\Models\Voyage;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
@@ -35,7 +37,8 @@ class BlsStream extends Stream
                 'bls.eta_override', 'bls.voyage_id', 'bls.allocated_at', 'bls.created_at',
                 'clients.name as client', 'voyages.vessel_name', 'voyages.voyage_number',
             ])
-            ->with('voyage:id,eta,ata');
+            ->with('voyage:id,eta,ata')
+            ->withCount('containers');
 
         if ($status = request()->input('status')) {
             $status === 'open'
@@ -130,6 +133,9 @@ class BlsStream extends Stream
     public function destroy(?int $id = null): array
     {
         $bl = $this->visible()->findOrFail($id ?? request()->integer('id'));
+        // containers go with the BL (FK cascade); their history has no FK, so clear it here
+        StatusEvent::query()->where('subject_type', (new Container)->getMorphClass())
+            ->whereIn('subject_id', $bl->containers()->select('id'))->delete();
         $bl->statusEvents()->delete();
         $bl->delete();
         ShRepository::storeLog('bl_deleted', "Deleted BL {$bl->bl_number}", $bl);

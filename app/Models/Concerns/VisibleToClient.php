@@ -15,7 +15,9 @@ use Illuminate\Database\Eloquent\Builder;
  *     Bl::query()->visibleTo($user)->...
  *
  * The model's client foreign key defaults to `client_id`; override
- * clientKeyColumn() when it differs (Client itself uses `id`).
+ * clientKeyColumn() when it differs (Client itself uses `id`). A model
+ * without its own client key (Container) names the relation that leads to
+ * one in clientRelation(), and is scoped through it.
  */
 trait VisibleToClient
 {
@@ -32,6 +34,12 @@ trait VisibleToClient
             return;
         }
 
+        if ($relation = $this->clientRelation()) {
+            $query->whereHas($relation, fn (Builder $parent) => $parent->visibleTo($user));
+
+            return;
+        }
+
         $column = $query->qualifyColumn($this->clientKeyColumn());
 
         $user->client_id
@@ -42,5 +50,11 @@ trait VisibleToClient
     public function clientKeyColumn(): string
     {
         return 'client_id';
+    }
+
+    /** Relation to a model that is itself VisibleToClient, or null. */
+    public function clientRelation(): ?string
+    {
+        return null;
     }
 }

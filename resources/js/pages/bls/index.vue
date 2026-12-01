@@ -24,6 +24,7 @@ const columns = computed(() => [
     { name: 'vessel_name', label: 'Vessel / voyage' },
     { name: 'eta', label: 'ETA', sortable: false },
     { name: 'ata', label: 'ATA', sortable: false },
+    { name: 'containers_count', label: 'Containers', sortable: false },
     { name: 'clearance_route', label: 'Route' },
     { name: 'status', label: 'Status' },
 ]);

@@ -5,6 +5,7 @@ import { ArrowLeft, Check, LoaderCircle, Pencil, Route } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useBreadcrumbLabel } from '@/lib/pageMeta';
+import BlContainers from './components/BlContainers.vue';
 import { statusTone, useBlFormOptions } from './components/blForm';
 
 definePage({ meta: { title: 'BL details', breadcrumbs: [{ label: 'Bills of lading', to: '/bls' }] } });
@@ -165,6 +166,8 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                     </li>
                 </ol>
             </div>
+
+            <BlContainers :bl="bl" />
 
             <div class="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]">
                 <!-- details -->

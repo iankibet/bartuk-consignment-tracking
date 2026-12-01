@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\BlStatus;
+use App\Enums\ContainerStatus;
 use App\Models\Bl;
 use App\Models\Client;
 use App\Models\Core\Department;
@@ -10,6 +11,7 @@ use App\Models\Core\DepartmentPermission;
 use App\Models\ShippingLine;
 use App\Models\User;
 use App\Models\Voyage;
+use App\Support\ContainerNumber;
 use Iankibet\Shbackend\App\Repositories\RoleRepository;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
@@ -109,6 +111,48 @@ class DatabaseSeeder extends Seeder
             $bl->statusEvents()->create(['field' => 'status', 'to_value' => 'docs_received', 'occurred_at' => now()->subDays(12), 'recorded_by' => $staff->id, 'remarks' => 'BL added']);
             foreach ($steps as $i => $step) {
                 $bl->changeStatus($step, now()->subDays(10 - 2 * $i), $staff);
+            }
+        }
+
+        $this->seedContainers($staff);
+    }
+
+    /** A few containers per BL, at stages that match the BL. */
+    private function seedContainers(User $staff): void
+    {
+        $plan = [
+            // BL => [[serial, size, [statuses with days ago]]...]
+            'MEDUKE5480012' => [
+                ['MSCU', '401220', '40HC', [[ContainerStatus::Discharged, 4], [ContainerStatus::RailedToIcd, 3], [ContainerStatus::AtIcd, 2]]],
+                ['MSCU', '401221', '40HC', [[ContainerStatus::Discharged, 4], [ContainerStatus::RailedToIcd, 3], [ContainerStatus::AtIcd, 1]]],
+                ['MSCU', '401222', '40HC', [[ContainerStatus::Discharged, 4]]],
+                ['MEDU', '802310', '20GP', [[ContainerStatus::Discharged, 3]]],
+            ],
+            'MEDUKE5480013' => [
+                ['MSCU', '553010', '20GP', [[ContainerStatus::Discharged, 3]]],
+                ['MSCU', '553011', '20GP', []],
+            ],
+            'MAEU450S77812' => [
+                ['MSKU', '907032', '40GP', []],
+                ['MSKU', '907033', '40GP', []],
+            ],
+        ];
+
+        foreach ($plan as $blNumber => $boxes) {
+            $bl = Bl::query()->where('bl_number', $blNumber)->first();
+            if (! $bl || $bl->containers()->exists()) {
+                continue;
+            }
+            foreach ($boxes as [$owner, $serial, $size, $steps]) {
+                $base = $owner.$serial;
+                $container = $bl->containers()->create([
+                    'container_number' => $base.ContainerNumber::checkDigit($base),
+                    'size_type' => $size,
+                ]);
+                $container->statusEvents()->create(['field' => 'status', 'to_value' => 'on_vessel', 'occurred_at' => now()->subDays(12), 'recorded_by' => $staff->id, 'remarks' => 'Container added']);
+                foreach ($steps as [$status, $daysAgo]) {
+                    $container->changeStatus($status, now()->subDays($daysAgo)->setTime(10, 0), $staff);
+                }
             }
         }
     }
