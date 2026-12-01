@@ -1,0 +1,10 @@
+{
+    "main": "admin/widgets",
+    "roles": ["admin"],
+    "children": {
+        "list": { "main": "list", "roles": ["admin"] },
+        "create": { "main": "create", "roles": ["admin"] },
+        "update": { "main": "update", "roles": ["admin"] },
+        "delete": { "main": "destroy", "roles": ["admin"] }
+    }
+}
