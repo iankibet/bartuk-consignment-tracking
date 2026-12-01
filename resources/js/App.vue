@@ -6,8 +6,7 @@ import { useRoute } from 'vue-router';
 import AdminLayout from './layouts/AdminLayout.vue';
 import ClientLayout from './layouts/ClientLayout.vue';
 import GuestLayout from './layouts/GuestLayout.vue';
-import PublicLayout from './layouts/PublicLayout.vue';
-import { isAdminUser } from './lib/app';
+import { isBackOfficeUser } from './lib/app';
 
 // One place decides the layout from the route and the signed-in user's role,
 // so pages never import a layout themselves.
@@ -24,9 +23,8 @@ const pageKey = computed(() => {
 
 const layout = computed(() => {
     if (route.meta.guest) return GuestLayout;
-    if (route.meta.public) return PublicLayout;
     if (!route.meta.auth || !userStore.user) return null; // router guard is still resolving the user
-    return isAdminUser(userStore.user) ? AdminLayout : ClientLayout;
+    return isBackOfficeUser(userStore.user) ? AdminLayout : ClientLayout;
 });
 </script>
 

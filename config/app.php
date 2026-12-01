@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Community'),
+    'name' => env('APP_NAME', 'Bartuk Consignment Tracking'),
 
     /*
     |--------------------------------------------------------------------------

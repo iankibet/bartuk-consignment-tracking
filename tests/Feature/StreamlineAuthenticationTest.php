@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Services\GoogleIdentity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -17,54 +16,18 @@ class StreamlineAuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_a_guest_can_register_through_a_stream(): void
+    public function test_self_registration_is_not_available(): void
     {
-        $response = $this->stream('auth/guest', 'register', [], null, [
+        // Accounts are created by admins; there is no public sign-up.
+        $this->stream('auth/guest', 'register', [], null, [
             'name' => 'Pius User',
             'email' => 'pius@example.com',
             'phone' => '+254700000001',
             'password' => 'password123',
             'password_confirmation' => 'password123',
-        ]);
+        ])->assertNotFound();
 
-        $response
-            ->assertOk()
-            ->assertJsonPath('status', 'success')
-            ->assertJsonPath('has_passkeys', false)
-            ->assertJsonPath('user.role', 'client')
-            ->assertJsonStructure(['token', 'user' => ['id', 'name', 'email', 'phone', 'role']])
-            ->assertJsonMissingPath('user.password');
-
-        $user = User::query()->where('email', 'pius@example.com')->firstOrFail();
-
-        $this->assertTrue(Hash::check('password123', $user->password));
-        $this->assertDatabaseCount('personal_access_tokens', 1);
-        $this->assertDatabaseHas('logs', [
-            'user_id' => $user->id,
-            'slug' => 'user_registration',
-            'model' => User::class,
-            'model_id' => $user->id,
-        ]);
-        $this->assertSame(1, Log::query()->where('slug', 'user_registration')->count());
-    }
-
-    public function test_registration_errors_are_keyed_for_sh_form(): void
-    {
-        User::factory()->create(['email' => 'taken@example.com']);
-
-        $this->stream('auth/guest', 'register', [], null, [
-            'name' => '',
-            'email' => 'taken@example.com',
-            'phone' => '',
-            'password' => 'password123',
-        ])
-            ->assertUnprocessable()
-            ->assertJsonStructure(['errors' => [
-                'name',
-                'email',
-                'phone',
-                'password',
-            ]]);
+        $this->assertDatabaseCount('users', 0);
     }
 
     public function test_a_guest_can_login_and_invalid_credentials_are_rejected(): void
@@ -100,33 +63,21 @@ class StreamlineAuthenticationTest extends TestCase
             ->assertJsonStructure(['errors' => ['email']]);
     }
 
-    public function test_a_guest_can_register_and_login_with_google(): void
+    public function test_google_sign_in_does_not_create_accounts(): void
     {
-        $google = $this->mock(GoogleIdentity::class);
-        $google->shouldReceive('verify')->twice()->andReturn([
-            'sub' => 'google-user-123',
-            'email' => 'google@example.com',
-            'name' => 'Google User',
-        ]);
+        $this->mock(GoogleIdentity::class)
+            ->shouldReceive('verify')->once()->andReturn([
+                'sub' => 'google-user-123',
+                'email' => 'google@example.com',
+                'name' => 'Google User',
+            ]);
 
         $this->stream('auth/guest', 'google', [], null, ['credential' => 'valid-google-token'])
-            ->assertOk()
-            ->assertJsonPath('user.email', 'google@example.com')
-            ->assertJsonPath('user.phone', null)
-            ->assertJsonStructure(['token']);
+            ->assertUnprocessable()
+            ->assertJsonStructure(['errors' => ['credential']]);
 
-        $user = User::query()->where('email', 'google@example.com')->firstOrFail();
-
-        $this->assertSame('google-user-123', $user->google_id);
-        $this->assertNotNull($user->email_verified_at);
-        $this->assertNull($user->password);
-
-        $this->stream('auth/guest', 'google', [], null, ['credential' => 'another-valid-token'])
-            ->assertOk()
-            ->assertJsonPath('user.id', $user->id);
-
-        $this->assertDatabaseCount('users', 1);
-        $this->assertSame(2, Log::query()->where('slug', 'google_login')->count());
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
     public function test_google_login_links_an_existing_account_by_verified_email(): void

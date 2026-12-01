@@ -1,10 +1,12 @@
 {
     "main": "admin/users",
     "roles": ["admin"],
+    "label": "Users",
+    "description": "Staff and client logins",
     "children": {
-        "list": {
-            "main": "list",
-            "roles": ["admin"]
-        }
+        "list": { "main": "list", "roles": ["admin"] },
+        "create": { "main": "create", "roles": ["admin"] },
+        "update": { "main": "update", "roles": ["admin"] },
+        "reset_password": { "main": "reset-password", "roles": ["admin"] }
     }
 }

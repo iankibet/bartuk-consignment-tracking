@@ -1,15 +1,13 @@
 import { getAuthStrategy, useUserStore } from '@iankibetsh/sh-core';
 import { createRouter, createWebHistory } from 'vue-router';
 import { handleHotUpdate, routes } from 'vue-router/auto-routes';
-import { appName, homePathFor, isAdminUser } from './lib/app';
-import { memberPathFor, publicPathFor } from './lib/explore';
+import { appName, homePathFor, isBackOfficeUser } from './lib/app';
 
 // Routes come from the files in resources/js/pages (shPages() in vite.config.js):
 //   pages/users/index.vue → /users, pages/users/[id].vue → /users/:id
-//   pages/(admin)/…  → meta.admin, admin roles only; others are sent to their home
+//   pages/(admin)/…  → meta.admin, back-office roles only (admin, staff); others are sent home.
+//                      Each screen is further gated by permissions (menu + Stream).
 //   pages/(guest)/…  → meta.guest, signed-out pages (GuestLayout)
-//   pages/(public)/… → meta.public, the read-only community for visitors (PublicLayout);
-//                      signed-in members are sent to the /community twin (lib/explore.js)
 //   everything else  → meta.auth; App.vue picks AdminLayout or ClientLayout by role
 // A page sets its own title / breadcrumbs / anything else with definePage({ meta }).
 // Only routes that are not pages are listed here.
@@ -37,14 +35,8 @@ router.beforeEach(async (to) => {
     if (to.meta.guest) {
         return authenticated ? { name: 'root' } : true;
     }
-    if (to.meta.public) {
-        return authenticated ? { path: memberPathFor(to.path), query: to.query, replace: true } : true;
-    }
     if (!authenticated) {
-        // Visitors land on the public community; shared member links open their public twin.
-        if (to.name === 'root') return { path: '/explore', replace: true };
-        const publicPath = publicPathFor(to.path);
-        if (publicPath) return { path: publicPath, query: to.query, replace: true };
+        if (to.name === 'root') return { name: 'login', replace: true };
         return to.meta.auth ? { name: 'login', query: { redirect: to.fullPath } } : true;
     }
 
@@ -61,7 +53,7 @@ router.beforeEach(async (to) => {
     if (to.name === 'root') {
         return { path: homePathFor(userStore.user), replace: true };
     }
-    if (to.meta.admin && !isAdminUser(userStore.user)) {
+    if (to.meta.admin && !isBackOfficeUser(userStore.user)) {
         return { path: homePathFor(userStore.user) };
     }
     return true;

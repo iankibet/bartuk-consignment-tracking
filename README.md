@@ -1,6 +1,8 @@
-# community
+# Bartuk Consignment Tracking
 
-A full-stack application template built on **Laravel 13** + **Vue 3**, using the **Streamline** convention as the API transport instead of conventional controllers and route files. The frontend is a Vue SPA served from a single Blade view; everything else is data fetched over Streamline.
+Import clearing and consignment tracking for a clearing agent: each Bill of Lading and its containers from Mombasa (ICD, CFS or direct clearance) to the client's factory, with a daily status email per BL. Project plan, requirements and data model: Kaziflow project **CTS**.
+
+Built from the sh-tailwind-laravel template: **Laravel 13** + **Vue 3**, using the **Streamline** convention as the API transport instead of conventional controllers and route files. The frontend is a Vue SPA served from a single Blade view; everything else is data fetched over Streamline.
 
 ---
 
@@ -206,11 +208,10 @@ Conventions:
 
 ## Authentication
 
-Three entry points, all on the guest stream `App\Streams\Auth\GuestStream`:
+There is **no self-registration**: admins create every login on the **Users** screen (staff and client logins) or under **Admins**. Two sign-in entry points on the guest stream `App\Streams\Auth\GuestStream`:
 
 - `auth/guest:login` — email + password (+ reCAPTCHA), returns a Sanctum token.
-- `auth/guest:register` — creates a `client` user, returns a token, and fires the `welcome` notification.
-- `auth/guest:google` — verifies a Google Identity credential via `App\Services\GoogleIdentity`; first-time users are created and welcomed.
+- `auth/guest:google` — verifies a Google Identity credential via `App\Services\GoogleIdentity` and signs in an **existing** account (matched by Google id or verified email). Unknown Google accounts are refused.
 
 **Passkeys** can't ride Streamline (they need browser WebAuthn ceremonies), so they live in `routes/web.php` via `PasskeyController` and the `@laravel/passkeys` client.
 
@@ -223,7 +224,12 @@ The client stores the bearer token in `localStorage` (`authMode: 'bearer'`, `tok
 Permissions are **slug-based** and resolved per request through `iankibet/shbackend`:
 
 - **Where they're defined** — JSON "permission modules" in `storage/app/permissions/modules/*.json` (plus an optional `rules.json`). `php artisan sh:init` copies the package defaults into storage so you can edit them.
-- **Roles** — users have a `role` (`client`, `admin`, `super_admin`). `admin`/`super_admin` are **department-scoped**: their effective permissions come from the `department_permissions` granted to their `department_id`. Other roles get permissions straight from their role definition.
+- **Roles** — users have a `role`:
+  - `admin` / `super_admin`: **department-scoped**; effective permissions come from the `department_permissions` granted to their `department_id`.
+  - `staff` (clearing-agent staff): permissions straight from the `roles` lists in the module JSON files (e.g. `clients.json` grants staff list/create/update but not delete).
+  - `client` (an importer's read-only login): tied to one client by `users.client_id`; no back-office permissions.
+  Admins and staff use the back office (sidebar layout, `pages/(admin)/…`); clients get the client layout.
+- **Client visibility** — models that belong to a client use the `App\Models\Concerns\VisibleToClient` trait: `Model::query()->visibleTo($user)` returns everything for admins/staff and only the user's own client's rows for a client login (nothing if the login has no client).
 - **Granting** — admins manage a department's module permissions through the **Departments** UI (`admin/departments` + the `PermissionTree` component). `php artisan sh:add-admin` bootstraps the first admin with a department granted *all* admin-role permissions.
 - **Enforcement** — `AppServiceProvider` registers `Gate::before(fn ($user, $ability) => $user->isAllowedTo($ability))`, so `#[Permission('…')]` on a Stream and `$user->can('…')` both flow through the same check. On the client, `useUserStore().isAllowedTo(slug)` and the `v-if-user-can` directive gate UI.
 

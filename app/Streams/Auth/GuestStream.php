@@ -4,7 +4,6 @@ namespace App\Streams\Auth;
 
 use App\Models\User;
 use App\Services\GoogleIdentity;
-use App\Services\Notifier;
 use App\Services\Recaptcha;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Validate;
@@ -45,34 +44,6 @@ class GuestStream extends Stream
 
     /** @return array{status: string, token: string, user: User} */
     #[Validate([
-        'name' => ['required', 'string', 'max:255'],
-        'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-        'phone' => ['required', 'string', 'max:30', 'unique:users,phone'],
-        'password' => ['required', 'confirmed', 'min:8'],
-    ])]
-    public function register(): array
-    {
-        $this->recaptcha->verify(request()->input('recaptcha_token'), 'register');
-        $data = $this->only('name', 'email', 'phone', 'password');
-
-        $user = User::query()->create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'phone' => $data['phone'],
-            'role' => 'client',
-            'password' => Hash::make($data['password']),
-        ]);
-
-        Notifier::send('welcome', $user, ['name' => $user->name]);
-
-        $response = $this->authenticatedResponse($user);
-        ShRepository::storeLog('user_registration', "{$user->name} registered", $user);
-
-        return $response;
-    }
-
-    /** @return array{status: string, token: string, user: User} */
-    #[Validate([
         'credential' => ['required', 'string'],
     ])]
     public function google(): array
@@ -84,28 +55,24 @@ class GuestStream extends Stream
             ->orWhere('email', $identity['email'])
             ->first();
 
-        if ($user) {
-            if ($user->google_id && $user->google_id !== $identity['sub']) {
-                throw ValidationException::withMessages([
-                    'credential' => ['This email is linked to another Google account.'],
-                ]);
-            }
-
-            $user->forceFill([
-                'google_id' => $identity['sub'],
-                'email_verified_at' => $user->email_verified_at ?? now(),
-            ])->save();
-        } else {
-            $user = User::query()->create([
-                'name' => $identity['name'],
-                'email' => $identity['email'],
-                'google_id' => $identity['sub'],
-                'email_verified_at' => now(),
-                'role' => 'client',
+        // Accounts are created by admins (Users screen); Google only signs in an
+        // existing account, matched by Google id or by the verified email.
+        if (! $user) {
+            throw ValidationException::withMessages([
+                'credential' => ['No account uses this Google email. Ask an administrator to add you.'],
             ]);
-
-            Notifier::send('welcome', $user, ['name' => $user->name]);
         }
+
+        if ($user->google_id && $user->google_id !== $identity['sub']) {
+            throw ValidationException::withMessages([
+                'credential' => ['This email is linked to another Google account.'],
+            ]);
+        }
+
+        $user->forceFill([
+            'google_id' => $identity['sub'],
+            'email_verified_at' => $user->email_verified_at ?? now(),
+        ])->save();
 
         $response = $this->authenticatedResponse($user);
         ShRepository::storeLog('google_login', "{$user->name} signed in with Google", $user);

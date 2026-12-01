@@ -1,4 +1,4 @@
-# AGENTS.md — community
+# AGENTS.md — Bartuk Consignment Tracking
 
 Instructions for AI coding assistants (ChatGPT/Codex, Claude, Grok, Cursor, Copilot)
 working in this repository. `CLAUDE.md`, `.github/copilot-instructions.md` and
@@ -13,6 +13,27 @@ This is a **Laravel 13 + Vue 3 SPA** built on the **sh stack**:
 | Backend helpers | `iankibet/shbackend` | Permissions, `tableResponse()`, activity logs, notifications |
 | Frontend core | `@iankibetsh/sh-core` | `useStreamline`, `shApis`, auth, `useUserStore`, toasts (`shRepo`) |
 | Frontend UI | `@iankibetsh/sh-tailwind` | Forms, tables, dialogs/drawers, URL popups, action buttons |
+
+## This app
+
+A clearing agent's operations tool: Bills of Lading (BLs) and their containers
+from Mombasa (ICD via SGR, CFS storage, or direct clearance) to the factory, with
+a daily status email per BL. Plan, requirements and data model live in the
+Kaziflow project **CTS** (docs "Requirements", "Open questions — answered",
+"Data model & ERD").
+
+**Roles** (`users.role`, helpers on `App\Models\User`):
+
+| Role | Who | Permissions from | Layout |
+|---|---|---|---|
+| `admin` / `super_admin` | administrators | their department | back office |
+| `staff` | clearing-agent staff | `roles` in the module JSON files | back office |
+| `client` | an importer's read-only login (`users.client_id`) | none (read-only screens only) | client |
+
+There is no self-registration; admins create logins on the Users screen.
+**Every query for client-owned data goes through `->visibleTo($user)`**
+(`App\Models\Concerns\VisibleToClient`), so a client login only ever sees its
+own client's records. Give new client-owned models that trait.
 
 ## The golden rules
 
@@ -60,7 +81,7 @@ This is a **Laravel 13 + Vue 3 SPA** built on the **sh stack**:
 
 8. **Pages never import a layout, and never use raw palette colours.**
    - `App.vue` picks the layout: `meta.guest` → `GuestLayout`; signed in → `AdminLayout`
-     for `admin` / `super_admin`, `ClientLayout` for everyone else. Mark admin-only
+     for `admin` / `super_admin` / `staff`, `ClientLayout` for clients. Mark admin-only
      routes `meta.admin: true` (the router sends others home). A page's own last
      breadcrumb: `useBreadcrumbLabel(() => record.value?.name)` from `lib/pageMeta`.
    - Style with the design tokens so brand colours and dark mode just work:
@@ -77,7 +98,7 @@ This is a **Laravel 13 + Vue 3 SPA** built on the **sh stack**:
      is lowercase, `[name].vue` is a route param, any other file is its URL segment in
      kebab-case. Route names are the URL with dashes (`departments-id`).
    - **Group folders set who may see a page** and add nothing to the URL:
-     `pages/(admin)/…` → `meta.admin` (admin roles only, others are sent home),
+     `pages/(admin)/…` → `meta.admin` (back office: admin and staff; others are sent home),
      `pages/(guest)/…` → signed-out pages, anything else → any signed-in user.
    - **Meta is derived**: `auth`, a `title` from the URL (`/access-logs` → "Access
      logs") and `breadcrumbs` from the folders above. Override in the page with

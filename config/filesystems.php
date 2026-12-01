@@ -15,9 +15,6 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
-    // Where community attachments live (see the 'community' disk below).
-    'community_disk' => env('COMMUNITY_DISK', 'community'),
-
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
@@ -47,16 +44,6 @@ return [
             'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
             'visibility' => 'public',
             'throw' => false,
-            'report' => false,
-        ],
-
-        // Community attachments: private, only ever served through signed URLs
-        // (AttachmentController). Point COMMUNITY_DISK at an s3/R2 disk in production.
-        'community' => [
-            'driver' => 'local',
-            'root' => storage_path('app/private/community'),
-            'serve' => false,
-            'throw' => true,
             'report' => false,
         ],
 

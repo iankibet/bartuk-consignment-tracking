@@ -19,13 +19,12 @@ class StreamlineGuestAuthMixTest extends TestCase
 
     public function test_guest_then_authed_then_guest_calls_are_each_gated_correctly(): void
     {
+        User::factory()->create(['email' => 'pius@example.com', 'password' => 'password123']);
+
         // 1. guest stream — no token, must pass
-        $this->stream('auth/guest', 'register', null, [
-            'name' => 'Pius User',
+        $this->stream('auth/guest', 'login', null, [
             'email' => 'pius@example.com',
-            'phone' => '+254700000001',
             'password' => 'password123',
-            'password_confirmation' => 'password123',
         ])->assertOk();
 
         Auth::forgetGuards();

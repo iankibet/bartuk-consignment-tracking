@@ -219,7 +219,7 @@ class DepartmentsStreamTest extends TestCase
             'department_id' => $department->id,
         ]);
         $this->assertEqualsCanonicalizing(
-            ['access_logs', 'admins', 'community', 'community_admin', 'departments', 'settings', 'users', 'widgets'],
+            ['access_logs', 'admins', 'clients', 'departments', 'settings', 'users', 'widgets'],
             $department->permissions()->pluck('module')->all(),
         );
         $admin = User::query()->where('email', 'admin@example.com')->firstOrFail();

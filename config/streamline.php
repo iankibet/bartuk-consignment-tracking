@@ -11,8 +11,6 @@ return [
     // Streams reachable without auth — by slug ...
     'guest_streams' => [
         'auth/guest',
-        // Read-only community pages for visitors (/explore); see PublicStream.
-        'community/public',
     ],
 
     // ... or by resolved Stream class (FQCN).

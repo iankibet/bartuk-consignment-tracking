@@ -1,11 +1,9 @@
 import {
     Building2,
-    LayoutGrid,
-    MessagesSquare,
+    Contact,
     Settings,
     ScrollText,
     ShieldCheck,
-    ShieldAlert,
     Users,
 } from '@lucide/vue';
 
@@ -25,15 +23,8 @@ export const menuGroups = [
     {
         label: 'Workspace',
         items: [
+            { label: 'Clients', path: '/clients', icon: Contact, permission: 'clients.list' },
             { label: 'Users', path: '/users', icon: Users, permission: 'users.list' },
-        ],
-    },
-    {
-        label: 'Community',
-        items: [
-            { label: 'Spaces', path: '/spaces', icon: LayoutGrid, permission: 'community_admin.spaces.list' },
-            { label: 'Moderation', path: '/moderation', icon: ShieldAlert, permission: 'community_admin.moderation.members' },
-            { label: 'Browse as member', path: '/community', icon: MessagesSquare, permission: 'community.spaces' },
         ],
     },
     {

@@ -14,9 +14,16 @@ export const initialsOf = (name, fallback = 'U') => name
 
 export const appInitials = initialsOf(appName, 'A');
 
-// Roles that get the admin workspace (sidebar layout + /admin-only routes).
-// Everyone else (e.g. self-registered `client`s) gets the client layout.
+// Roles (see App\Models\User and AGENTS.md):
+//   admin / super_admin: permissions come from their department
+//   staff:  clearing-agent staff; permissions from the module files' `roles`
+//   client: an importer's read-only login, tied to one client (users.client_id)
+// Admins and staff get the back office (sidebar layout + pages/(admin)/… routes);
+// clients get the client layout.
 export const ADMIN_ROLES = ['admin', 'super_admin'];
+export const BACK_OFFICE_ROLES = [...ADMIN_ROLES, 'staff'];
 export const isAdminUser = (user) => ADMIN_ROLES.includes(user?.role);
+export const isBackOfficeUser = (user) => BACK_OFFICE_ROLES.includes(user?.role);
+export const isClientUser = (user) => user?.role === 'client';
 
 export const homePathFor = (user) => (isAdminUser(user) ? '/users' : '/home');

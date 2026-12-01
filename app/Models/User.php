@@ -17,12 +17,52 @@ use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\PasskeyAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'phone', 'role', 'department_id', 'password', 'google_id', 'email_verified_at'])]
+#[Fillable(['name', 'email', 'phone', 'role', 'department_id', 'client_id', 'password', 'google_id', 'email_verified_at'])]
 #[Hidden(['password', 'remember_token', 'google_id'])]
 class User extends Authenticatable implements PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasShPermission, Notifiable, PasskeyAuthenticatable;
+
+    /**
+     * Roles. admin / super_admin get permissions from their department; staff
+     * and client from the `roles` lists in the permission-module files.
+     */
+    public const ADMIN_ROLES = ['admin', 'super_admin'];
+
+    public const ROLE_STAFF = 'staff';
+
+    public const ROLE_CLIENT = 'client';
+
+    /** Roles an admin can give from the Users screen (admins are added under Admins). */
+    public const MANAGED_ROLES = [self::ROLE_STAFF, self::ROLE_CLIENT];
+
+    public function isAdmin(): bool
+    {
+        return in_array($this->role, self::ADMIN_ROLES, true);
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->role === self::ROLE_STAFF;
+    }
+
+    public function isClient(): bool
+    {
+        return $this->role === self::ROLE_CLIENT;
+    }
+
+    /** Admins and agent staff: the back office. */
+    public function isBackOffice(): bool
+    {
+        return $this->isAdmin() || $this->isStaff();
+    }
+
+    /** @return BelongsTo<Client, $this> */
+    public function client(): BelongsTo
+    {
+        return $this->belongsTo(Client::class);
+    }
 
     /** @return BelongsTo<Department, $this> */
     public function department(): BelongsTo

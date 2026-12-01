@@ -1,7 +1,6 @@
 <script setup>
-import { shApis } from '@iankibetsh/sh-core';
-import { Bell, House, Menu, MessagesSquare, ShieldCheck, UserRound, X } from '@lucide/vue';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { Bell, House, Menu, UserRound, X } from '@lucide/vue';
+import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BrandMark from '../components/BrandMark.vue';
 import ColorModeToggle from '../components/ColorModeToggle.vue';
@@ -12,28 +11,16 @@ import UserMenu from '../components/UserMenu.vue';
 const route = useRoute();
 const mobileOpen = ref(false);
 
-// Space moderators (and staff) also get "Reports", with the number waiting.
-const moderation = ref({ moderates: false, open: 0 });
-const loadModeration = () => shApis.doPost('community/moderation:summary')
-    .then(({ data }) => { moderation.value = data; })
-    .catch(() => { moderation.value = { moderates: false, open: 0 }; });
-
-const links = computed(() => [
+// Client (importer) navigation. Their BLs and consignments are added here
+// as those screens land (CTS004+).
+const links = [
     { label: 'Home', path: '/home', icon: House },
-    { label: 'Community', path: '/community', icon: MessagesSquare },
-    ...(moderation.value.moderates ? [{ label: 'Reports', path: '/community/moderation', icon: ShieldCheck, count: moderation.value.open }] : []),
     { label: 'Notifications', path: '/notifications/all', icon: Bell },
     { label: 'Profile', path: '/profile', icon: UserRound },
-]);
-const isActive = (path) => {
-    if (route.path === path) return true;
-    if (path === '/community') return route.path.startsWith('/community') && route.path !== '/community/moderation';
-    return false;
-};
+];
+const isActive = (path) => route.path === path || route.path.startsWith(`${path}/`);
 
-watch(() => route.path, () => { mobileOpen.value = false; loadModeration(); }, { immediate: true });
-window.addEventListener('community:reports-changed', loadModeration);
-onBeforeUnmount(() => window.removeEventListener('community:reports-changed', loadModeration));
+watch(() => route.path, () => { mobileOpen.value = false; });
 </script>
 
 <template>

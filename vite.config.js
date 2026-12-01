@@ -18,8 +18,7 @@ export default defineConfig({
         }),
         tailwindcss(),
         // routes from resources/js/pages (must come before vue()).
-        // (public)/… pages are readable signed in or out (see router.js).
-        shPages({ groups: { public: { public: true, auth: false } } }),
+        shPages(),
         vue(),
     ],
     server: {

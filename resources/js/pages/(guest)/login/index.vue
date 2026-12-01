@@ -12,7 +12,6 @@ definePage({
     meta: {
         title: 'Sign in',
         heading: { eyebrow: 'Welcome back', title: 'Sign in to continue', description: `Use your account to open ${appName}.` },
-        switch: { prompt: `New to ${appName}?`, label: 'Create an account', to: '/register' },
     },
 });
 

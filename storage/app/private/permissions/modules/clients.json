@@ -1,0 +1,12 @@
+{
+    "main": "admin/clients",
+    "roles": ["admin", "staff"],
+    "label": "Clients",
+    "description": "Importers the agency clears for",
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"], "description": "See the client list and pick clients in forms" },
+        "create": { "main": "create", "roles": ["admin", "staff"] },
+        "update": { "main": "update", "roles": ["admin", "staff"] },
+        "delete": { "main": "destroy", "roles": ["admin"], "description": "Delete a client that has no users or consignments" }
+    }
+}

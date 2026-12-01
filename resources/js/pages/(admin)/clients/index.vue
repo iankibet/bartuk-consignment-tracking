@@ -1,0 +1,129 @@
+<script setup>
+import { useUserStore } from '@iankibetsh/sh-core';
+import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
+import { Plus } from '@lucide/vue';
+import { computed, ref } from 'vue';
+
+definePage({
+    meta: {
+        title: 'Clients',
+        description: 'Importers we clear consignments for, and who gets their daily status email.',
+    },
+});
+
+const userStore = useUserStore();
+const can = (slug) => userStore.isAllowedTo(slug);
+
+const table = ref(null);
+const editing = ref(null);
+const editOpen = computed({
+    get: () => editing.value !== null,
+    set: (open) => { if (!open) editing.value = null; },
+});
+
+const columns = [
+    { name: 'name', label: 'Client' },
+    { name: 'kra_pin', label: 'KRA PIN' },
+    { name: 'contact_name', label: 'Contact' },
+    { name: 'phone', label: 'Phone' },
+    { name: 'users_count', label: 'Logins', sortable: false },
+    { name: 'is_active', label: 'Status' },
+    { name: 'created_at', label: 'Added', format: 'date' },
+];
+
+const fields = [
+    { name: 'name', label: 'Client name', required: true },
+    { name: 'kra_pin', label: 'KRA PIN', placeholder: 'e.g. P051234567A' },
+    { name: 'contact_name', label: 'Contact person' },
+    { name: 'phone', type: 'phone', label: 'Phone', countryCode: 'KE' },
+    { name: 'email', type: 'email', label: 'Email' },
+    { name: 'address', type: 'textarea', rows: 2, label: 'Address' },
+    {
+        name: 'report_emails',
+        type: 'suggest',
+        multiple: true,
+        allowCustom: true,
+        options: [],
+        label: 'Daily report recipients',
+        helper: 'Type an email address and press Enter. Each one gets the daily consignment status email.',
+    },
+    {
+        name: 'is_active',
+        type: 'select',
+        label: 'Status',
+        value: 1,
+        options: [{ value: 1, label: 'Active' }, { value: 0, label: 'Inactive' }],
+    },
+];
+
+// the select works with 1/0; the API returns booleans
+const editData = computed(() => editing.value && {
+    ...editing.value,
+    is_active: editing.value.is_active ? 1 : 0,
+    report_emails: editing.value.report_emails ?? [],
+});
+
+const actions = [
+    { label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'clients.update' },
+    {
+        label: 'Delete',
+        url: 'admin/clients:destroy',
+        confirm: 'Delete this client? This cannot be undone.',
+        permission: 'clients.delete',
+        class: 'text-red-700 dark:text-red-300',
+    },
+];
+
+const reload = () => table.value?.reload();
+</script>
+
+<template>
+    <section>
+        <div class="mb-6 flex justify-end">
+            <ShDialogForm
+                v-if="can('clients.create')"
+                title="New client"
+                action="admin/clients:create"
+                :fields="fields"
+                submit-label="Add client"
+                success-message="Client added"
+                btn-class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition hover:bg-primary-hover"
+                @success="reload"
+            >
+                <template #trigger><Plus :size="18" /> New client</template>
+            </ShDialogForm>
+        </div>
+
+        <div class="rounded-[1.5rem] border border-line bg-surface p-4 shadow-[0_24px_70px_-45px_rgba(15,35,30,0.45)] sm:p-6">
+            <ShTable
+                ref="table"
+                endpoint="admin/clients:list"
+                :columns="columns"
+                :actions="actions"
+                search-placeholder="Search by name, KRA PIN, contact or phone"
+                sort-by="name"
+                sort-method="asc"
+                empty-message="No clients yet."
+                :cache="false"
+            >
+                <template #cell-is_active="{ row }">
+                    <span
+                        class="rounded-full px-2.5 py-1 text-xs font-semibold"
+                        :class="row.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-fg-muted'"
+                    >{{ row.is_active ? 'Active' : 'Inactive' }}</span>
+                </template>
+            </ShTable>
+        </div>
+
+        <ShDialogForm
+            v-model:open="editOpen"
+            title="Edit client"
+            action="admin/clients:update"
+            :fields="fields"
+            :current-data="editData"
+            submit-label="Save changes"
+            success-message="Client updated"
+            @success="reload"
+        />
+    </section>
+</template>
