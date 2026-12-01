@@ -1,0 +1,12 @@
+{
+    "main": "ops/clearance",
+    "roles": ["admin", "staff", "client"],
+    "label": "Clearance",
+    "description": "Authority releases, charges (KPA and others) and issues/holds on BLs. Client logins see their own BLs' read-only.",
+    "children": {
+        "view": { "main": "summary", "roles": ["admin", "staff", "client"], "urls": ["charges", "issues"] },
+        "releases": { "main": "record-release", "roles": ["admin", "staff"], "description": "Choose required authorities and record releases", "urls": ["set-authorities"] },
+        "charges": { "main": "save-charge", "roles": ["admin", "staff"], "description": "Add, edit, pay and remove charges", "urls": ["delete-charge"] },
+        "issues": { "main": "save-issue", "roles": ["admin", "staff"], "description": "Raise, resolve and reopen issues and holds", "urls": ["resolve-issue", "reopen-issue"] }
+    }
+}

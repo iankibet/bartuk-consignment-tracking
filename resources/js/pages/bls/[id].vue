@@ -5,6 +5,7 @@ import { ArrowLeft, Check, LoaderCircle, Pencil, Route } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useBreadcrumbLabel } from '@/lib/pageMeta';
+import BlClearance from './components/BlClearance.vue';
 import BlContainers from './components/BlContainers.vue';
 import { statusTone, useBlFormOptions } from './components/blForm';
 
@@ -35,6 +36,23 @@ useBreadcrumbLabel(() => bl.value?.bl_number);
 
 const currentIndex = computed(() => statuses.value.findIndex((s) => s.value === bl.value?.status));
 const statusLabel = (value) => statuses.value.find((s) => s.value === value)?.label ?? value;
+const AUTHORITIES = { kra_customs: 'KRA Customs', kebs: 'KEBS', kephis: 'KEPHIS', ppb: 'Pharmacy & Poisons Board', port_health: 'Port Health', kpa: 'KPA', other: 'Other authority' };
+const KPA = { not_assessed: 'not assessed', assessed: 'assessed, unpaid', partially_paid: 'partly paid', paid: 'paid' };
+// one line per history event, whatever changed
+const describe = (event) => {
+    switch (event.field) {
+        case 'status': return statusLabel(event.to_value);
+        case 'authority_release': return event.to_value
+            ? `${AUTHORITIES[event.from_value] ?? event.from_value} released (${fmtDate(event.to_value)})`
+            : `${AUTHORITIES[event.from_value] ?? event.from_value} release cleared`;
+        case 'released_at': return event.to_value ? 'Released by all authorities' : 'No longer fully released';
+        case 'kpa_charges_status': return `KPA charges ${KPA[event.to_value] ?? event.to_value}`;
+        case 'issue_raised': return `${event.from_value === 'hold' ? 'Hold' : 'Issue'} raised: ${event.to_value}`;
+        case 'issue_resolved': return `Resolved: ${event.to_value}`;
+        case 'issue_reopened': return `Reopened: ${event.to_value}`;
+        default: return `${event.field}: ${event.to_value ?? '—'}`;
+    }
+};
 
 const statusFields = computed(() => [
     {
@@ -169,6 +187,8 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
 
             <BlContainers :bl="bl" />
 
+            <BlClearance :bl="bl" @changed="fetchBl" />
+
             <div class="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]">
                 <!-- details -->
                 <div class="rounded-[1.5rem] border border-line bg-surface p-6">
@@ -194,7 +214,7 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                     <ol v-if="bl.status_events?.length" class="mt-4 space-y-4 border-l border-line pl-5">
                         <li v-for="event in bl.status_events" :key="event.id" class="relative">
                             <span class="absolute -left-[1.6rem] top-1 size-2.5 rounded-full bg-primary" />
-                            <p class="text-sm font-semibold text-fg">{{ statusLabel(event.to_value) }}</p>
+                            <p class="text-sm font-semibold text-fg">{{ describe(event) }}</p>
                             <p class="text-xs text-fg-subtle">{{ fmtDateTime(event.occurred_at) }}<template v-if="event.recorder"> · {{ event.recorder.name }}</template></p>
                             <p v-if="event.remarks" class="mt-1 text-sm text-fg-muted">{{ event.remarks }}</p>
                         </li>

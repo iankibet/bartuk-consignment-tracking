@@ -117,9 +117,32 @@ class DatabaseSeeder extends Seeder
 
         $this->seedContainers($staff);
 
+        $this->seedClearance($staff);
+
         // model events are off while seeding, so work out charge start dates here
         ChargeClock::forget();
         ChargeClock::current()->recalculateOpen();
+    }
+
+    /** Releases, KPA charges and an open hold on the demo BLs. */
+    private function seedClearance(User $staff): void
+    {
+        $steel = Bl::query()->where('bl_number', 'MEDUKE5480012')->first();
+        if ($steel && ! $steel->authorityReleases()->exists()) {
+            $steel->authorityReleases()->create(['authority' => 'kra_customs', 'released_at' => now()->subDays(2)->toDateString(), 'reference' => 'RO-2026-11873', 'recorded_by' => $staff->id]);
+            $steel->authorityReleases()->create(['authority' => 'kebs', 'recorded_by' => $staff->id]);
+            $steel->charges()->create(['authority' => 'kpa', 'description' => 'Wharfage', 'amount' => 186400, 'currency' => 'KES', 'status' => 'paid', 'paid_at' => now()->subDay()->toDateString(), 'receipt_number' => 'KPA-55120', 'recorded_by' => $staff->id]);
+            $steel->charges()->create(['authority' => 'kpa', 'description' => 'Verification / handling', 'amount' => 42000, 'currency' => 'KES', 'status' => 'assessed', 'recorded_by' => $staff->id]);
+            $steel->issues()->create(['kind' => 'hold', 'title' => 'KEBS inspection hold', 'details' => 'Samples taken from 2 coils for testing.', 'status' => 'open', 'raised_at' => now()->subDay()->setTime(11, 30), 'raised_by' => $staff->id]);
+            $steel->refreshClearance($staff);
+        }
+
+        $foods = Bl::query()->where('bl_number', 'MEDUKE5480013')->first();
+        if ($foods && ! $foods->authorityReleases()->exists()) {
+            $foods->authorityReleases()->create(['authority' => 'kra_customs', 'recorded_by' => $staff->id]);
+            $foods->authorityReleases()->create(['authority' => 'port_health', 'recorded_by' => $staff->id]);
+            $foods->refreshClearance($staff);
+        }
     }
 
     /** A few containers per BL, at stages that match the BL. */

@@ -65,6 +65,59 @@ class Bl extends Model
         return $this->hasMany(Container::class);
     }
 
+    /** @return HasMany<AuthorityRelease, $this> */
+    public function authorityReleases(): HasMany
+    {
+        return $this->hasMany(AuthorityRelease::class);
+    }
+
+    /** @return HasMany<BlCharge, $this> */
+    public function charges(): HasMany
+    {
+        return $this->hasMany(BlCharge::class);
+    }
+
+    /** @return HasMany<Issue, $this> */
+    public function issues(): HasMany
+    {
+        return $this->hasMany(Issue::class);
+    }
+
+    /**
+     * Recompute the BL's clearance summaries and record changes in its history:
+     * released_at (once every required authority has released) and
+     * kpa_charges_status (not_assessed / assessed / partially_paid / paid).
+     */
+    public function refreshClearance(?User $by = null): void
+    {
+        $releases = $this->authorityReleases()->get();
+        $released = $releases->isNotEmpty() && $releases->every(fn (AuthorityRelease $r) => $r->released_at !== null)
+            ? $releases->max('released_at')->toDateString()
+            : null;
+
+        $kpa = $this->charges()->where('authority', 'kpa')->get();
+        $kpaStatus = match (true) {
+            $kpa->isEmpty() => 'not_assessed',
+            $kpa->every(fn (BlCharge $c) => $c->status === 'paid') => 'paid',
+            $kpa->contains(fn (BlCharge $c) => $c->status === 'paid') => 'partially_paid',
+            default => 'assessed',
+        };
+
+        $before = ['released_at' => $this->released_at?->toDateString(), 'kpa_charges_status' => $this->kpa_charges_status];
+        $this->released_at = $released;
+        $this->kpa_charges_status = $kpaStatus;
+        $this->save();
+
+        foreach (['released_at' => $released, 'kpa_charges_status' => $kpaStatus] as $field => $value) {
+            if ($before[$field] !== $value) {
+                $this->statusEvents()->create([
+                    'field' => $field, 'from_value' => $before[$field], 'to_value' => $value,
+                    'occurred_at' => now(), 'recorded_by' => $by?->id,
+                ]);
+            }
+        }
+    }
+
     /** @return MorphMany<StatusEvent, $this> */
     public function statusEvents(): MorphMany
     {
