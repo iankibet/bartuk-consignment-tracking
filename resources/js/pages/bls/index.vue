@@ -6,13 +6,14 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { isClientUser } from '@/lib/app';
 import { statusTone, useBlFormOptions } from './components/blForm';
+import { withData } from '@/lib/formDefaults';
 
 definePage({ meta: { title: 'Bills of lading' } });
 
 const userStore = useUserStore();
 const router = useRouter();
 const isClient = computed(() => isClientUser(userStore.user));
-const { options, load, fields, onFieldChanged } = useBlFormOptions();
+const { options, load, fields, onFieldChanged, draft, resetDraft } = useBlFormOptions();
 onMounted(load);
 
 const statusFilter = ref('open');
@@ -48,12 +49,14 @@ const opened = (response) => router.push(`/bls/${response.bl.id}`);
                 v-if="userStore.isAllowedTo('bls.create')"
                 title="New BL"
                 action="ops/bls:create"
-                :fields="fields"
+                :fields="withData(fields, draft)"
+                :current-data="draft ?? undefined"
                 size="lg"
                 submit-label="Add BL"
                 success-message="BL added"
                 btn-class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition hover:bg-primary-hover"
                 @field-changed="onFieldChanged"
+                @closed="resetDraft"
                 @success="opened"
             >
                 <template #trigger><Plus :size="18" /> New BL</template>

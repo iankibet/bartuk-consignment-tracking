@@ -5,6 +5,8 @@ namespace Database\Seeders;
 use App\Enums\BlStatus;
 use App\Enums\ContainerStatus;
 use App\Models\Bl;
+use App\Models\BlCategory;
+use App\Models\ChargeTemplate;
 use App\Models\Client;
 use App\Models\Core\Department;
 use App\Models\Core\DepartmentPermission;
@@ -117,11 +119,36 @@ class DatabaseSeeder extends Seeder
 
         $this->seedContainers($staff);
 
+        $this->seedCategories();
         $this->seedClearance($staff);
 
         // model events are off while seeding, so work out charge start dates here
         ChargeClock::forget();
         ChargeClock::current()->recalculateOpen();
+    }
+
+    /** BL categories with their usual charges; the demo BLs get one each. */
+    private function seedCategories(): void
+    {
+        $presets = [
+            'Steel' => [['kpa', 'Wharfage', 180000, 'KES'], ['kpa', 'Verification / handling', 42000, 'KES'], ['kebs', 'KEBS inspection fee', 15000, 'KES'], ['shipping_line', 'Delivery order fee', 150, 'USD']],
+            'Foodstuffs' => [['kpa', 'Wharfage', 95000, 'KES'], ['port_health', 'Port Health inspection', 8500, 'KES'], ['shipping_line', 'Delivery order fee', 150, 'USD']],
+            'Vehicles' => [['kpa', 'Ro-Ro wharfage', 60000, 'KES'], ['kra', 'Motor vehicle registration', 25000, 'KES']],
+        ];
+        foreach ($presets as $name => $charges) {
+            $category = BlCategory::query()->firstOrCreate(['name' => $name]);
+            foreach ($charges as [$authority, $charge, $amount, $currency]) {
+                ChargeTemplate::query()->firstOrCreate(
+                    ['bl_category_id' => $category->id, 'authority' => $authority, 'name' => $charge],
+                    ['amount' => $amount, 'currency' => $currency],
+                );
+            }
+        }
+
+        foreach (['MEDUKE5480012' => 'Steel', 'MEDUKE5480013' => 'Foodstuffs', 'MAEU450S77812' => 'Steel'] as $number => $name) {
+            Bl::query()->where('bl_number', $number)->whereNull('bl_category_id')
+                ->update(['bl_category_id' => BlCategory::query()->where('name', $name)->value('id')]);
+        }
     }
 
     /** Releases, KPA charges and an open hold on the demo BLs. */
@@ -131,7 +158,7 @@ class DatabaseSeeder extends Seeder
         if ($steel && ! $steel->authorityReleases()->exists()) {
             $steel->authorityReleases()->create(['authority' => 'kra_customs', 'released_at' => now()->subDays(2)->toDateString(), 'reference' => 'RO-2026-11873', 'recorded_by' => $staff->id]);
             $steel->authorityReleases()->create(['authority' => 'kebs', 'recorded_by' => $staff->id]);
-            $steel->charges()->create(['authority' => 'kpa', 'description' => 'Wharfage', 'amount' => 186400, 'currency' => 'KES', 'status' => 'paid', 'paid_at' => now()->subDay()->toDateString(), 'receipt_number' => 'KPA-55120', 'recorded_by' => $staff->id]);
+            $steel->charges()->create(['charge_template_id' => ChargeTemplate::query()->where('name', 'Wharfage')->where('bl_category_id', $steel->bl_category_id)->value('id'), 'authority' => 'kpa', 'description' => 'Wharfage', 'amount' => 186400, 'currency' => 'KES', 'status' => 'paid', 'paid_at' => now()->subDay()->toDateString(), 'receipt_number' => 'KPA-55120', 'recorded_by' => $staff->id]);
             $steel->charges()->create(['authority' => 'kpa', 'description' => 'Verification / handling', 'amount' => 42000, 'currency' => 'KES', 'status' => 'assessed', 'recorded_by' => $staff->id]);
             $steel->issues()->create(['kind' => 'hold', 'title' => 'KEBS inspection hold', 'details' => 'Samples taken from 2 coils for testing.', 'status' => 'open', 'raised_at' => now()->subDay()->setTime(11, 30), 'raised_by' => $staff->id]);
             $steel->refreshClearance($staff);

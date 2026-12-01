@@ -20,7 +20,7 @@ use Illuminate\Support\Carbon;
  * Always query through ->visibleTo($user) so client logins only see their own.
  */
 #[Fillable([
-    'bl_number', 'client_id', 'shipping_line_id', 'voyage_id', 'mode', 'clearance_route', 'cfs_name',
+    'bl_number', 'client_id', 'bl_category_id', 'shipping_line_id', 'voyage_id', 'mode', 'clearance_route', 'cfs_name',
     'consignee', 'supplier_name', 'goods_description', 'hs_code', 'idf_number', 'entry_number',
     'entry_lodged_at', 'delivery_order_received_at', 'eta_override', 'remarshalling_free_days',
     'storage_free_days', 'allocated_at', 'notes', 'created_by',
@@ -45,6 +45,12 @@ class Bl extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
+    }
+
+    /** @return BelongsTo<BlCategory, $this> */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(BlCategory::class, 'bl_category_id');
     }
 
     /** @return BelongsTo<ShippingLine, $this> */

@@ -3,6 +3,7 @@ import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { withData } from '@/lib/formDefaults';
 
 definePage({
     meta: {
@@ -119,7 +120,7 @@ const reload = () => table.value?.reload();
             v-model:open="editOpen"
             title="Edit client"
             action="admin/clients:update"
-            :fields="fields"
+            :fields="withData(fields, editData)"
             :current-data="editData"
             submit-label="Save changes"
             success-message="Client updated"

@@ -3,6 +3,7 @@ import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { withData } from '@/lib/formDefaults';
 
 definePage({
     meta: {
@@ -58,6 +59,6 @@ const actions = [{ label: 'Edit', handler: (row) => { editing.value = row; }, pe
                 </template>
             </ShTable>
         </div>
-        <ShDialogForm v-model:open="editOpen" title="Edit shipping line" action="admin/shipping-lines:update" :fields="fields" :current-data="editData" submit-label="Save changes" success-message="Shipping line updated" @success="reload" />
+        <ShDialogForm v-model:open="editOpen" title="Edit shipping line" action="admin/shipping-lines:update" :fields="withData(fields, editData)" :current-data="editData" submit-label="Save changes" success-message="Shipping line updated" @success="reload" />
     </section>
 </template>

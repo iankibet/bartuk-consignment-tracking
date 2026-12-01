@@ -6,6 +6,7 @@ use App\Enums\Authority;
 use App\Models\AuthorityRelease;
 use App\Models\Bl;
 use App\Models\BlCharge;
+use App\Models\ChargeTemplate;
 use App\Models\Issue;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
@@ -50,6 +51,12 @@ class ClearanceStream extends Stream
                 'authorities' => Authority::options(),
                 'payees' => collect(BlCharge::PAYEES)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
                 'kinds' => collect(Issue::KINDS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+                // the BL category's preset charges, for the charge dropdown
+                'charge_templates' => $bl->bl_category_id
+                    ? ChargeTemplate::query()->where('bl_category_id', $bl->bl_category_id)->where('is_active', true)
+                        ->orderBy('authority')->orderBy('name')->get(['id', 'authority', 'name', 'amount', 'currency'])
+                    : [],
+                'category' => $bl->category?->only(['id', 'name']),
                 'containers' => $bl->containers()->orderBy('container_number')->get(['id', 'container_number'])
                     ->map(fn ($c) => ['id' => $c->id, 'name' => $c->container_number]),
             ],
@@ -151,18 +158,29 @@ class ClearanceStream extends Stream
             'amount' => ['required', 'numeric', 'min:0'],
             'currency' => ['required', Rule::in(['KES', 'USD'])],
             'container_id' => ['nullable', 'integer', Rule::exists('containers', 'id')->where('bl_id', $bl->id)],
+            'charge_template_id' => ['nullable', 'integer', Rule::exists('charge_templates', 'id')->where('bl_category_id', $bl->bl_category_id)],
             'status' => ['required', Rule::in(['assessed', 'paid'])],
             'paid_at' => [Rule::requiredIf(request()->input('status') === 'paid'), 'nullable', 'date', 'before_or_equal:today'],
             'receipt_number' => ['nullable', 'string', 'max:100'],
         ], [
             'paid_at.required' => 'When was it paid?',
             'container_id.exists' => 'That container is not on this BL.',
+            'charge_template_id.exists' => 'That preset belongs to another category.',
         ]);
         if ($data['status'] !== 'paid') {
             $data['paid_at'] = null;
         }
 
         DB::transaction(function () use ($charge, $bl, $data): void {
+            // a new charge typed on a BL with a category is kept as one of the
+            // category's presets, so it is in the list next time (an existing
+            // preset's default amount is left alone)
+            if (empty($data['charge_template_id']) && $bl->bl_category_id && ! $charge->exists) {
+                $data['charge_template_id'] = ChargeTemplate::query()->firstOrCreate(
+                    ['bl_category_id' => $bl->bl_category_id, 'authority' => $data['authority'], 'name' => $data['description']],
+                    ['amount' => $data['amount'], 'currency' => $data['currency'], 'source' => 'custom', 'created_by' => auth()->id()],
+                )->id;
+            }
             $charge->fill([...$data, 'bl_id' => $bl->id, 'recorded_by' => auth()->id()])->save();
             $bl->refreshClearance(auth()->user());
         });

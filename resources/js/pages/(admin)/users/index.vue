@@ -3,6 +3,7 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import { withData } from '@/lib/formDefaults';
 
 definePage({
     meta: {
@@ -122,7 +123,7 @@ const actions = [
             v-model:open="editOpen"
             title="Edit user"
             action="admin/users:update"
-            :fields="editFields"
+            :fields="withData(editFields, editing)"
             :current-data="editing"
             submit-label="Save changes"
             success-message="User updated"

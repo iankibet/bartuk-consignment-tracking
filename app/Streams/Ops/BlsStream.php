@@ -5,6 +5,7 @@ namespace App\Streams\Ops;
 use App\Enums\BlStatus;
 use App\Enums\ClearanceRoute;
 use App\Models\Bl;
+use App\Models\BlCategory;
 use App\Models\Client;
 use App\Models\Container;
 use App\Models\ShippingLine;
@@ -58,7 +59,7 @@ class BlsStream extends Stream
     public function get(?int $id = null): array
     {
         $bl = $this->visible()
-            ->with(['client:id,name', 'shippingLine:id,name', 'voyage', 'statusEvents.recorder:id,name'])
+            ->with(['client:id,name', 'category:id,name', 'shippingLine:id,name', 'voyage', 'statusEvents.recorder:id,name'])
             ->findOrFail($id ?? request()->integer('id'));
 
         return ['status' => 'success', 'bl' => $bl, 'statuses' => BlStatus::options()];
@@ -75,6 +76,7 @@ class BlsStream extends Stream
         return [
             'status' => 'success',
             'clients' => Client::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'categories' => BlCategory::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'shipping_lines' => ShippingLine::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'default_free_days']),
             'voyages' => Voyage::query()->latest('eta')->limit(200)->get(['id', 'vessel_name', 'voyage_number', 'eta'])
                 ->map(fn (Voyage $v) => ['id' => $v->id, 'name' => $v->label().($v->eta ? ' · ETA '.$v->eta->format('j M Y') : '')]),
@@ -166,6 +168,7 @@ class BlsStream extends Stream
         $data = Validator::validate(request()->all(), [
             'bl_number' => ['required', 'string', 'max:50', Rule::unique('bls', 'bl_number')->ignore($bl->id)],
             'client_id' => ['required', 'integer', Rule::exists('clients', 'id')],
+            'bl_category_id' => ['nullable', 'integer', Rule::exists('bl_categories', 'id')],
             'shipping_line_id' => ['nullable', 'integer', Rule::exists('shipping_lines', 'id')],
             'voyage_id' => ['nullable', 'integer', Rule::exists('voyages', 'id')],
             'mode' => ['required', Rule::in(['sea', 'air'])],

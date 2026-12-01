@@ -3,6 +3,7 @@ import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { withData } from '@/lib/formDefaults';
 
 // Days the charge clock skips. Any change recalculates containers still at
 // the port, ICD or CFS.
@@ -59,6 +60,6 @@ const actions = [
                 <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.is_recurring ? 'bg-primary-soft text-primary-strong' : 'bg-muted text-fg-muted'">{{ row.is_recurring ? 'Every year' : 'This year only' }}</span>
             </template>
         </ShTable>
-        <ShDialogForm v-model:open="editOpen" title="Edit public holiday" action="admin/public-holidays:update" :fields="fields" :current-data="editData" submit-label="Save changes" @success="reload" />
+        <ShDialogForm v-model:open="editOpen" title="Edit public holiday" action="admin/public-holidays:update" :fields="withData(fields, editData)" :current-data="editData" submit-label="Save changes" @success="reload" />
     </div>
 </template>

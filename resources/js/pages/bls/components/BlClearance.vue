@@ -3,6 +3,7 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { CircleAlert, CircleCheck, Clock, ListChecks, Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { withData } from '@/lib/formDefaults';
 
 // Clearance on one BL: required authority releases, charges (KPA and
 // others) and issues/holds. Read-only for client logins.
@@ -62,9 +63,33 @@ const chargeColumns = [
     { name: 'receipt_number', label: 'Receipt' },
 ];
 const payeeLabel = (value) => summary.value?.options.payees.find((p) => p.value === value)?.label ?? value;
+// The BL category's presets: picking one fills in payee, name, amount and
+// currency (all still editable). A new charge typed here is saved to the
+// category, so it's in this list next time.
+const templates = computed(() => summary.value?.options.charge_templates ?? []);
+const templateOptions = computed(() => [
+    ...templates.value.map((t) => ({ id: t.id, name: `${t.name} (${payeeLabel(t.authority)}) · ${money(t.amount, t.currency)}` })),
+    { id: '', name: 'New charge…' },
+]);
+const chargeDraft = ref(null);
+const onChargeField = (name, value, data) => {
+    if (name !== 'charge_template_id') return;
+    const t = templates.value.find((x) => x.id === Number(value));
+    chargeDraft.value = t
+        ? { ...data, authority: t.authority, description: t.name, amount: t.amount, currency: t.currency }
+        : { ...data, charge_template_id: '', description: '', amount: null };
+};
 const chargeFields = computed(() => [
+    ...(summary.value?.options.category ? [{
+        name: 'charge_template_id',
+        type: 'select',
+        label: `${summary.value.options.category.name} charges`,
+        placeholder: 'Pick a charge',
+        options: templateOptions.value,
+        helper: 'Fills in the details below; you can still change the amount. A new charge is saved to this category for next time.',
+    }] : []),
     { name: 'authority', type: 'select', label: 'Payable to', required: true, value: 'kpa', options: summary.value?.options.payees ?? [] },
-    { name: 'description', label: 'Charge', required: true, placeholder: 'e.g. Wharfage, port storage, verification' },
+    { name: 'description', type: 'text', label: 'Charge', required: true, placeholder: 'e.g. Wharfage, port storage, verification' },
     { name: 'amount', type: 'number', min: 0, step: 0.01, label: 'Amount', required: true },
     { name: 'currency', type: 'select', label: 'Currency', required: true, value: 'KES', options: ['KES', 'USD'] },
     { name: 'container_id', type: 'select', label: 'Container (if charged per container)', placeholder: 'Whole BL', options: summary.value?.options.containers ?? [] },
@@ -75,6 +100,7 @@ const chargeFields = computed(() => [
 const editingCharge = ref(null);
 const chargeOpen = computed({ get: () => editingCharge.value !== null, set: (open) => { if (!open) editingCharge.value = null; } });
 const chargeSaved = () => { chargesTable.value?.reload(); changed(); };
+const resetChargeDraft = () => { chargeDraft.value = null; };
 const chargeActions = [
     { label: 'Edit', handler: (row) => { editingCharge.value = row; }, permission: 'clearance.charges' },
     { label: 'Remove', url: 'ops/clearance:deleteCharge', confirm: 'Remove this charge?', permission: 'clearance.charges', class: 'text-red-700 dark:text-red-300' },
@@ -192,11 +218,14 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
                     v-if="summary && can('clearance.charges')"
                     title="Add charge"
                     action="ops/clearance:saveCharge"
-                    :fields="chargeFields"
+                    :fields="withData(chargeFields, chargeDraft)"
+                    :current-data="chargeDraft ?? undefined"
                     :pre-submit="(data) => ({ ...data, bl_id: bl.id })"
                     submit-label="Add charge"
                     success-message="Charge added"
                     :btn-class="btn"
+                    @field-changed="onChargeField"
+                    @closed="resetChargeDraft"
                     @success="chargeSaved"
                 >
                     <template #trigger><Plus :size="16" /> Add charge</template>
@@ -256,8 +285,8 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
         </div>
 
         <ShDialogForm v-model:open="recordOpen" :title="`${recording?.authority_label ?? ''} release`" action="ops/clearance:recordRelease" :fields="releaseFields" :current-data="recording" submit-label="Save" success-message="Release saved" @success="changed" />
-        <ShDialogForm v-model:open="chargeOpen" title="Edit charge" action="ops/clearance:saveCharge" :fields="chargeFields" :current-data="editingCharge" submit-label="Save changes" success-message="Charge updated" @success="chargeSaved" />
-        <ShDialogForm v-model:open="issueOpen" title="Edit issue" action="ops/clearance:saveIssue" :fields="issueFields" :current-data="editingIssue" submit-label="Save changes" success-message="Issue updated" @success="issueSaved" />
+        <ShDialogForm v-model:open="chargeOpen" title="Edit charge" action="ops/clearance:saveCharge" :fields="withData(chargeFields, editingCharge)" :current-data="editingCharge" submit-label="Save changes" success-message="Charge updated" @success="chargeSaved" />
+        <ShDialogForm v-model:open="issueOpen" title="Edit issue" action="ops/clearance:saveIssue" :fields="withData(issueFields, editingIssue)" :current-data="editingIssue" submit-label="Save changes" success-message="Issue updated" @success="issueSaved" />
         <ShDialogForm v-model:open="resolveOpen" :title="`Resolve: ${resolving?.title ?? ''}`" action="ops/clearance:resolveIssue" :fields="resolveFields" :current-data="resolving && { id: resolving.id }" submit-label="Mark resolved" success-message="Resolved" @success="issueSaved" />
     </div>
 </template>

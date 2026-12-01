@@ -3,6 +3,7 @@ import {
     Building2,
     Contact,
     FileText,
+    Layers,
     Ship,
     Settings,
     ScrollText,
@@ -29,6 +30,7 @@ export const menuGroups = [
             { label: 'Bills of lading', path: '/bls', icon: FileText, permission: 'bls.list' },
             { label: 'Voyages', path: '/voyages', icon: Ship, permission: 'voyages.list' },
             { label: 'Shipping lines', path: '/shipping-lines', icon: Anchor, permission: 'shipping_lines.list' },
+            { label: 'BL categories', path: '/bl-categories', icon: Layers, permission: 'bl_categories.list' },
         ],
     },
     {

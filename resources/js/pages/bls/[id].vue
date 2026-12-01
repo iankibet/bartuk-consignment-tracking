@@ -8,6 +8,7 @@ import { useBreadcrumbLabel } from '@/lib/pageMeta';
 import BlClearance from './components/BlClearance.vue';
 import BlContainers from './components/BlContainers.vue';
 import { statusTone, useBlFormOptions } from './components/blForm';
+import { withData } from '@/lib/formDefaults';
 
 definePage({ meta: { title: 'BL details', breadcrumbs: [{ label: 'Bills of lading', to: '/bls' }] } });
 
@@ -30,7 +31,7 @@ const fetchBl = async () => {
     }
 };
 
-const { load, fields, onFieldChanged } = useBlFormOptions();
+const { load, fields, onFieldChanged, draft, resetDraft } = useBlFormOptions();
 onMounted(() => { fetchBl(); load(); });
 useBreadcrumbLabel(() => bl.value?.bl_number);
 
@@ -76,6 +77,7 @@ const details = computed(() => {
     if (!b) return [];
     return [
         { label: 'Client', value: b.client?.name },
+        { label: 'Category', value: b.category?.name },
         { label: 'Mode', value: b.mode === 'air' ? 'Air' : 'Sea' },
         { label: 'Clearance route', value: b.clearance_route === 'cfs' && b.cfs_name ? `${b.clearance_route_label} · ${b.cfs_name}` : b.clearance_route_label },
         { label: 'Shipping line', value: b.shipping_line?.name },
@@ -141,13 +143,14 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                         v-if="can('bls.update')"
                         title="Edit BL"
                         action="ops/bls:update"
-                        :fields="fields"
-                        :current-data="bl"
+                        :fields="withData(fields, draft ?? bl)"
+                        :current-data="draft ?? bl"
                         size="lg"
                         submit-label="Save changes"
                         success-message="BL updated"
                         btn-class="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-fg-muted hover:text-fg"
                         @field-changed="onFieldChanged"
+                        @closed="resetDraft"
                         @success="updated"
                     >
                         <template #trigger><Pencil :size="16" /> Edit</template>

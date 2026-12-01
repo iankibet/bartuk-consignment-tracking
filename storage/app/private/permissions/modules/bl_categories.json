@@ -1,0 +1,11 @@
+{
+    "main": "admin/bl-categories",
+    "roles": ["admin", "staff"],
+    "label": "BL categories",
+    "description": "Kinds of consignment and their preset charges",
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"], "urls": ["get", "templates"] },
+        "create": { "main": "create", "roles": ["admin", "staff"] },
+        "update": { "main": "update", "roles": ["admin", "staff"], "description": "Edit categories and their preset charges", "urls": ["save-template", "delete-template"] }
+    }
+}
