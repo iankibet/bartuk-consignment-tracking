@@ -3,6 +3,7 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialog, ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { LoaderCircle, Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import RowActions from '@/components/RowActions.vue';
 
 // Containers of one BL: list, bulk add (paste), bulk/single status change,
 // edit (incl. correcting dates) and per-container history.
@@ -119,19 +120,19 @@ const describe = (event) => (event.field === 'status'
     : `${DATE_LABELS[event.field] ?? event.field} changed: ${fmt(event.from_value)} → ${fmt(event.to_value)}`);
 
 const actions = [
-    { label: 'Update status', handler: (row) => { statusTargets.value = [row]; }, permission: 'containers.change_status' },
-    { label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'containers.update' },
-    { label: 'History', handler: openHistory },
+    { label: 'Update status', kind: 'status', handler: (row) => { statusTargets.value = [row]; }, permission: 'containers.change_status' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'containers.update' },
+    { label: 'History', kind: 'history', handler: openHistory },
     {
         label: 'Remove',
+        kind: 'delete',
         url: 'ops/containers:destroy',
         confirm: 'Remove this container and its history from the BL?',
         permission: 'containers.delete',
-        class: 'text-red-700 dark:text-red-300',
     },
 ];
 const multiActions = [
-    { label: 'Update status', handler: (rows) => { statusTargets.value = rows; }, permission: 'containers.change_status' },
+    { label: 'Update status', kind: 'status', handler: (rows) => { statusTargets.value = rows; }, permission: 'containers.change_status' },
 ];
 </script>
 
@@ -162,7 +163,7 @@ const multiActions = [
                 endpoint="ops/containers:list"
                 :params="params"
                 :columns="columns"
-                :actions="actions"
+               
                 :multi-actions="multiActions"
                 :searchable="true"
                 search-placeholder="Search container or seal number"
@@ -171,6 +172,7 @@ const multiActions = [
                 empty-message="No containers on this BL yet."
                 :cache="false"
             >
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
                 <template #cell-container_number="{ row }"><span class="font-mono font-semibold text-fg">{{ row.container_number }}</span></template>
                 <template #cell-status="{ row }">
                     <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" :class="tone(row.status)">{{ row.status_label }}</span>

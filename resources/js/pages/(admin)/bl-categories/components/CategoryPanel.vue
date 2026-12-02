@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable, ShTabs } from '@iankibetsh/sh-tailwind';
 import { FileText, LoaderCircle, Pencil, Plus, Receipt } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 // One BL category in a URL drawer (popup "BlCategory"): its details, preset
 // charges and document checklist, managed in place. Opened from the list.
@@ -63,8 +64,8 @@ const chargeOpen = computed({ get: () => editingCharge.value !== null, set: (o) 
 const chargeData = computed(() => asFlags(editingCharge.value, 'is_active'));
 const chargeSaved = () => { chargesTable.value?.reload(); load(); };
 const chargeActions = [
-    { label: 'Edit', handler: (row) => { editingCharge.value = row; }, permission: 'bl_categories.update' },
-    { label: 'Remove', url: 'admin/bl-categories:deleteTemplate', confirm: 'Remove this preset? Charges already on BLs stay as they are.', permission: 'bl_categories.update', class: 'text-red-700 dark:text-red-300' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editingCharge.value = row; }, permission: 'bl_categories.update' },
+    { label: 'Remove', kind: 'delete', url: 'admin/bl-categories:deleteTemplate', confirm: 'Remove this preset? Charges already on BLs stay as they are.', permission: 'bl_categories.update' },
 ];
 
 // ── documents ───────────────────────────────────────────────
@@ -85,8 +86,8 @@ const docOpen = computed({ get: () => editingDoc.value !== null, set: (o) => { i
 const docData = computed(() => asFlags(editingDoc.value, 'is_required', 'is_active'));
 const docSaved = () => { docsTable.value?.reload(); load(); };
 const docActions = [
-    { label: 'Edit', handler: (row) => { editingDoc.value = row; }, permission: 'bl_categories.update' },
-    { label: 'Remove', url: 'admin/bl-categories:deleteDocumentType', confirm: 'Remove this document type? Files already uploaded keep their name.', permission: 'bl_categories.update', class: 'text-red-700 dark:text-red-300' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editingDoc.value = row; }, permission: 'bl_categories.update' },
+    { label: 'Remove', kind: 'delete', url: 'admin/bl-categories:deleteDocumentType', confirm: 'Remove this document type? Files already uploaded keep their name.', permission: 'bl_categories.update' },
 ];
 </script>
 
@@ -129,8 +130,9 @@ const docActions = [
                             <template #trigger><Plus :size="16" /> Add</template>
                         </ShDialogForm>
                     </div>
-                    <ShTable ref="chargesTable" endpoint="admin/bl-categories:templates" :params="params" :columns="chargeColumns" :actions="chargeActions"
+                    <ShTable ref="chargesTable" endpoint="admin/bl-categories:templates" :params="params" :columns="chargeColumns"
                         sort-by="name" sort-method="asc" search-placeholder="Search charges" empty-message="No preset charges yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="chargeActions" :reload="() => chargesTable?.reload()" /></template>
                         <template #cell-name="{ row }">
                             <p class="font-semibold text-fg">{{ row.name }}</p>
                             <p class="text-xs text-fg-subtle">{{ payeeLabel(row.authority) }} · {{ sourceLabel(row) }}</p>
@@ -151,8 +153,9 @@ const docActions = [
                             <template #trigger><Plus :size="16" /> Add</template>
                         </ShDialogForm>
                     </div>
-                    <ShTable ref="docsTable" endpoint="admin/bl-categories:documentTypes" :params="params" :columns="docColumns" :actions="docActions"
+                    <ShTable ref="docsTable" endpoint="admin/bl-categories:documentTypes" :params="params" :columns="docColumns"
                         sort-by="sort" sort-method="asc" search-placeholder="Search documents" empty-message="No document types yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="docActions" :reload="() => docsTable?.reload()" /></template>
                         <template #cell-name="{ row }">
                             <p class="font-semibold text-fg">{{ row.name }}</p>
                             <p class="text-xs text-fg-subtle">#{{ row.sort + 1 }} in checklist · {{ sourceLabel(row) }}</p>

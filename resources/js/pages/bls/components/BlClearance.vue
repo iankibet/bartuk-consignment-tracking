@@ -1,9 +1,10 @@
 <script setup>
 import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
-import { CircleAlert, CircleCheck, Clock, ListChecks, Plus } from '@lucide/vue';
+import { CircleAlert, CircleCheck, Clock, ListChecks, Pencil, Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 // Clearance on one BL: required authority releases, charges (KPA and
 // others) and issues/holds. Read-only for client logins.
@@ -102,8 +103,8 @@ const chargeOpen = computed({ get: () => editingCharge.value !== null, set: (ope
 const chargeSaved = () => { chargesTable.value?.reload(); changed(); };
 const resetChargeDraft = () => { chargeDraft.value = null; };
 const chargeActions = [
-    { label: 'Edit', handler: (row) => { editingCharge.value = row; }, permission: 'clearance.charges' },
-    { label: 'Remove', url: 'ops/clearance:deleteCharge', confirm: 'Remove this charge?', permission: 'clearance.charges', class: 'text-red-700 dark:text-red-300' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editingCharge.value = row; }, permission: 'clearance.charges' },
+    { label: 'Remove', kind: 'delete', url: 'ops/clearance:deleteCharge', confirm: 'Remove this charge?', permission: 'clearance.charges' },
 ];
 
 // ── issues ──────────────────────────────────────────────────
@@ -134,9 +135,9 @@ const resolveFields = [
 ];
 const issueSaved = () => { issuesTable.value?.reload(); changed(); };
 const issueActions = [
-    { label: 'Resolve', handler: (row) => { resolving.value = row; }, permission: 'clearance.issues', show: (row) => row.status === 'open' },
-    { label: 'Edit', handler: (row) => { editingIssue.value = row; }, permission: 'clearance.issues' },
-    { label: 'Reopen', url: 'ops/clearance:reopenIssue', confirm: 'Reopen this issue?', permission: 'clearance.issues', show: (row) => row.status === 'resolved' },
+    { label: 'Resolve', kind: 'resolve', handler: (row) => { resolving.value = row; }, permission: 'clearance.issues', show: (row) => row.status === 'open' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editingIssue.value = row; }, permission: 'clearance.issues' },
+    { label: 'Reopen', kind: 'reopen', url: 'ops/clearance:reopenIssue', confirm: 'Reopen this issue?', permission: 'clearance.issues', show: (row) => row.status === 'resolved' },
 ];
 
 const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-fg-muted hover:text-fg';
@@ -202,7 +203,8 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
                         <span v-if="release.reference" class="text-fg-subtle"> · Ref {{ release.reference }}</span>
                         <span v-if="release.notes" class="block text-fg-muted">{{ release.notes }}</span>
                     </span>
-                    <button v-if="can('clearance.releases')" type="button" class="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-primary-strong hover:bg-primary-soft" @click="recording = release">
+                    <button v-if="can('clearance.releases')" type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold text-primary-strong hover:bg-primary-soft" @click="recording = release">
+                        <Pencil v-if="release.released_at" :size="15" /><CircleCheck v-else :size="15" />
                         {{ release.released_at ? 'Edit' : 'Record release' }}
                     </button>
                 </li>
@@ -232,7 +234,8 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
                 </ShDialogForm>
             </div>
             <div class="mt-4">
-                <ShTable ref="chargesTable" endpoint="ops/clearance:charges" @loaded="load" :params="chargeParams" :columns="chargeColumns" :actions="chargeActions" :searchable="false" sort-by="bl_charges.created_at" sort-method="asc" empty-message="No charges recorded yet." :cache="false">
+                <ShTable ref="chargesTable" endpoint="ops/clearance:charges" @loaded="load" :params="chargeParams" :columns="chargeColumns" :searchable="false" sort-by="bl_charges.created_at" sort-method="asc" empty-message="No charges recorded yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="chargeActions" :reload="() => chargesTable?.reload()" /></template>
                     <template #cell-authority="{ row }">{{ payeeLabel(row.authority) }}</template>
                     <template #cell-container_number="{ row }"><span :class="row.container_number ? 'font-mono' : 'text-fg-subtle'">{{ row.container_number ?? 'Whole BL' }}</span></template>
                     <template #cell-amount="{ row }"><span class="whitespace-nowrap">{{ money(row.amount, row.currency) }}</span></template>
@@ -266,7 +269,8 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
                 </ShDialogForm>
             </div>
             <div class="mt-4">
-                <ShTable ref="issuesTable" endpoint="ops/clearance:issues" @loaded="load" :params="issueParams" :columns="issueColumns" :actions="issueActions" :searchable="false" sort-by="issues.raised_at" sort-method="desc" :empty-message="showResolved ? 'No issues on this BL.' : 'No open issues.'" :cache="false">
+                <ShTable ref="issuesTable" endpoint="ops/clearance:issues" @loaded="load" :params="issueParams" :columns="issueColumns" :searchable="false" sort-by="issues.raised_at" sort-method="desc" :empty-message="showResolved ? 'No issues on this BL.' : 'No open issues.'" :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="issueActions" :reload="() => issuesTable?.reload()" /></template>
                     <template #cell-kind="{ row }">
                         <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.kind === 'hold' ? 'bg-red-500/10 text-red-700 dark:text-red-300' : 'bg-muted text-fg-muted'">{{ kindLabel(row.kind) }}</span>
                     </template>

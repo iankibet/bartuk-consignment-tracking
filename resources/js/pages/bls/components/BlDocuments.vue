@@ -1,7 +1,7 @@
 <script setup>
 import { shApis, shRepo, useUserStore } from '@iankibetsh/sh-core';
 import { ShConfirmAction, ShDialogForm } from '@iankibetsh/sh-tailwind';
-import { CircleCheck, CircleDashed, CircleAlert, Download, FileText, Inbox, Send, Upload } from '@lucide/vue';
+import { CircleCheck, CircleDashed, CircleAlert, Download, FileText, Inbox, Send, Trash2, Upload } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 
 // Documents on one BL: the checklist from its category, uploads, and requests
@@ -127,8 +127,8 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
                         {{ line.open_request ? (can('documents.respond') ? 'Requested from you' : 'Requested from client') : line.required ? 'Missing' : 'None yet' }}
                     </span>
                     <span class="flex-1" />
-                    <button v-if="can('documents.request') && !line.documents.length && !line.open_request && line.type_id" type="button" class="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-fg-muted hover:bg-muted" @click="requestPreset = { document_type_id: line.type_id }">Request</button>
-                    <button v-if="can('documents.upload') && line.type_id" type="button" class="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-primary-strong hover:bg-primary-soft" @click="uploadPreset = { document_type_id: line.type_id }">Upload</button>
+                    <button v-if="can('documents.request') && !line.documents.length && !line.open_request && line.type_id" type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold text-primary-strong hover:bg-primary-soft" @click="requestPreset = { document_type_id: line.type_id }"><Send :size="15" /> Request</button>
+                    <button v-if="can('documents.upload') && line.type_id" type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold text-primary-strong hover:bg-primary-soft" @click="uploadPreset = { document_type_id: line.type_id }"><Upload :size="15" /> Upload</button>
                 </div>
                 <ul v-if="line.documents.length" class="mt-2 space-y-1.5 pl-8">
                     <li v-for="doc in line.documents" :key="doc.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -136,9 +136,9 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
                         <button type="button" class="font-medium text-fg hover:text-primary-strong hover:underline" @click="download(doc)">{{ doc.original_name }}</button>
                         <span class="text-fg-subtle">{{ fmtSize(doc.size) }} · {{ fmtDate(doc.created_at) }}<template v-if="doc.uploader"> · {{ doc.uploader.name }}{{ doc.uploader.role === 'client' ? ' (client)' : '' }}</template><template v-if="doc.container"> · {{ doc.container.container_number }}</template></span>
                         <span class="flex-1" />
-                        <button type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-primary-strong hover:bg-primary-soft" @click="download(doc)"><Download :size="14" /> Download</button>
+                        <button type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-primary-strong hover:bg-primary-soft" @click="download(doc)"><Download :size="15" /> Download</button>
                         <ShConfirmAction v-if="can('documents.delete')" url="ops/documents:destroy" :data="{ id: doc.id }" title="Delete this file?" :message="doc.original_name"
-                            btn-class="rounded-lg px-2 py-1 font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-300" @success="changed">Delete</ShConfirmAction>
+                            btn-class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-300" @success="changed"><Trash2 :size="15" /> Delete</ShConfirmAction>
                         <p v-if="doc.notes" class="basis-full text-fg-muted">{{ doc.notes }}</p>
                     </li>
                 </ul>

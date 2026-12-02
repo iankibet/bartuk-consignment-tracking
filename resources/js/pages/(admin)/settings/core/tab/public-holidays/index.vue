@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 // Days the charge clock skips. Any change recalculates containers still at
 // the port, ICD or CFS.
@@ -33,8 +34,8 @@ const editing = ref(null);
 const editOpen = computed({ get: () => editing.value !== null, set: (open) => { if (!open) editing.value = null; } });
 const editData = computed(() => editing.value && { ...editing.value, is_recurring: editing.value.is_recurring ? 1 : 0 });
 const actions = [
-    { label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'settings.public_holidays.update' },
-    { label: 'Remove', url: 'admin/public-holidays:destroy', confirm: 'Remove this holiday? Charge dates will be recalculated.', permission: 'settings.public_holidays.delete', class: 'text-red-700 dark:text-red-300' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'settings.public_holidays.update' },
+    { label: 'Remove', kind: 'delete', url: 'admin/public-holidays:destroy', confirm: 'Remove this holiday? Charge dates will be recalculated.', permission: 'settings.public_holidays.delete' },
 ];
 </script>
 
@@ -54,7 +55,8 @@ const actions = [
                 <template #trigger><Plus :size="17" /> Add holiday</template>
             </ShDialogForm>
         </div>
-        <ShTable ref="table" endpoint="admin/public-holidays:list" :columns="columns" :actions="actions" sort-by="date" sort-method="asc" search-placeholder="Search holidays" empty-message="No holidays yet." :cache="false">
+        <ShTable ref="table" endpoint="admin/public-holidays:list" :columns="columns" sort-by="date" sort-method="asc" search-placeholder="Search holidays" empty-message="No holidays yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
             <template #cell-date="{ row }">{{ fmt(row.date, row.is_recurring) }}</template>
             <template #cell-is_recurring="{ row }">
                 <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.is_recurring ? 'bg-primary-soft text-primary-strong' : 'bg-muted text-fg-muted'">{{ row.is_recurring ? 'Every year' : 'This year only' }}</span>

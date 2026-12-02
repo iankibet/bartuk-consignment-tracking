@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({
     meta: {
@@ -79,9 +80,9 @@ const resetOpen = computed({
 });
 
 const actions = [
-    { label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'users.update', show: isManaged },
-    { label: 'Reset password', handler: (row) => { resetting.value = row; }, permission: 'users.reset_password', show: isManaged },
-    { label: 'Open in Admins', link: '/admins/{id}', permission: 'admins.view', show: (row) => !isManaged(row) },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'users.update', show: isManaged },
+    { label: 'Reset password', kind: 'password', handler: (row) => { resetting.value = row; }, permission: 'users.reset_password', show: isManaged },
+    { label: 'Open in Admins', kind: 'view', link: '/admins/{id}', permission: 'admins.view', show: (row) => !isManaged(row) },
 ];
 </script>
 
@@ -107,13 +108,14 @@ const actions = [
                 ref="table"
                 endpoint="admin/users:list"
                 :columns="columns"
-                :actions="actions"
+               
                 search-placeholder="Search by name, email, phone, role or client"
                 sort-by="users.created_at"
                 sort-method="desc"
                 empty-message="No users yet."
                 :cache="false"
             >
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
                 <template #cell-role="{ row }">{{ ROLE_LABELS[row.role] ?? row.role }}</template>
                 <template #cell-client="{ row }">{{ row.client ?? '—' }}</template>
             </ShTable>

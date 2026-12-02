@@ -3,6 +3,7 @@ import { shApis, shRepo, useUserStore } from '@iankibetsh/sh-core';
 import { ShConfirmAction, ShDialog, ShTable } from '@iankibetsh/sh-tailwind';
 import { Eye, LoaderCircle, Mail, Newspaper } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import RowActions from '@/components/RowActions.vue';
 
 // The BL's daily status email, kept small: a pill in the BL header that opens
 // a dialog with the on/off switch, recipients, preview, send now and past
@@ -122,8 +123,9 @@ const sent = () => { table.value?.reload(); load(); };
                 <!-- past reports -->
                 <div>
                     <h3 class="mb-2 text-sm font-semibold text-fg">Sent reports</h3>
-                    <ShTable ref="table" endpoint="ops/daily-reports:list" :params="params" :columns="columns" :actions="[{ label: 'View', handler: openReport }]" :searchable="false"
+                    <ShTable ref="table" endpoint="ops/daily-reports:list" :params="params" :columns="columns" :searchable="false"
                         sort-by="daily_reports.created_at" sort-method="desc" empty-message="No reports yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="[{ label: 'View', kind: 'view', handler: openReport }]" :reload="() => table?.reload()" /></template>
                         <template #cell-report_date="{ row }">
                             <p class="whitespace-nowrap text-fg">{{ fmtLong(row.report_date) }}</p>
                             <p v-if="row.sent_at" class="text-xs text-fg-subtle">at {{ fmtTime(row.sent_at) }} to {{ (row.sent_to ?? []).join(', ') }}</p>

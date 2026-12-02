@@ -3,6 +3,7 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable, ShTabs } from '@iankibetsh/sh-tailwind';
 import { Clock, PackageCheck } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({
     meta: {
@@ -80,14 +81,14 @@ const markTitle = computed(() => {
 const markPayload = (data) => ({ ...data, ids: marking.value.rows.map((r) => r.id), status: marking.value.status });
 
 const multiActions = [
-    { label: 'Mark ready', handler: (rows) => { marking.value = { status: 'ready_to_load', rows }; }, permission: 'loading_queue.update' },
-    { label: 'Mark loaded', handler: (rows) => { marking.value = { status: 'loaded', rows }; }, permission: 'loading_queue.update' },
+    { label: 'Mark ready', kind: 'ready', handler: (rows) => { marking.value = { status: 'ready_to_load', rows }; }, permission: 'loading_queue.update' },
+    { label: 'Mark loaded', kind: 'loaded', handler: (rows) => { marking.value = { status: 'loaded', rows }; }, permission: 'loading_queue.update' },
 ];
 const rowActions = [
-    { label: 'View BL', link: '/bls/{bl_id}' },
-    { label: 'Loaded', handler: (row) => { marking.value = { status: 'loaded', rows: [row] }; }, permission: 'loading_queue.update' },
+    { label: 'View BL', kind: 'view', link: '/bls/{bl_id}' },
+    { label: 'Mark loaded', kind: 'loaded', handler: (row) => { marking.value = { status: 'loaded', rows: [row] }; }, permission: 'loading_queue.update' },
 ];
-const waitingActions = [{ label: 'View BL', link: '/bls/{bl_id}' }];
+const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }];
 </script>
 
 <template>
@@ -115,8 +116,9 @@ const waitingActions = [{ label: 'View BL', link: '/bls/{bl_id}' }];
                             <p class="text-sm text-fg-muted">Released, KPA paid and free of holds. <strong>#</strong> is the arrival order within each BL, as a guide; load in any order.<template v-if="canMark"> Tick containers to mark them.</template></p>
                             <label class="flex items-center gap-2 text-sm text-fg-muted"><input v-model="readyOnly" type="checkbox" class="accent-[var(--color-primary)]"> Marked ready only</label>
                         </div>
-                        <ShTable ref="queueTable" endpoint="ops/loading-queue:queue" :params="queueParams" :columns="queueColumns" :actions="rowActions" :multi-actions="multiActions"
+                        <ShTable ref="queueTable" endpoint="ops/loading-queue:queue" :params="queueParams" :columns="queueColumns" :multi-actions="multiActions"
                             search-placeholder="Search container, BL or client" empty-message="Nothing is cleared for loading right now." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="rowActions" :reload="() => queueTable?.reload()" /></template>
                             <template #cell-queue_position="{ row }">
                                 <span class="grid size-7 place-items-center rounded-full text-xs font-bold" :class="Number(row.queue_position) === 1 ? 'bg-primary text-on-primary' : 'bg-muted text-fg-muted'">{{ row.queue_position }}</span>
                             </template>
@@ -145,7 +147,8 @@ const waitingActions = [{ label: 'View BL', link: '/bls/{bl_id}' }];
                 <template #tab-waiting>
                     <div class="mt-4 space-y-3">
                         <p class="text-sm text-fg-muted">On the ground but not cleared yet, longest waiting first. Open the BL to record releases, payments or lift holds.</p>
-                        <ShTable ref="waitingTable" endpoint="ops/loading-queue:waiting" :columns="waitingColumns" :actions="waitingActions" row-link="/bls/{bl_id}" search-placeholder="Search container, BL or client" empty-message="Nothing is waiting for clearance." :cache="false">
+                        <ShTable ref="waitingTable" endpoint="ops/loading-queue:waiting" :columns="waitingColumns" row-link="/bls/{bl_id}" search-placeholder="Search container, BL or client" empty-message="Nothing is waiting for clearance." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="waitingActions" :reload="() => waitingTable?.reload()" /></template>
                             <template #cell-container_number="{ row }">
                                 <p class="font-mono font-semibold text-fg">{{ row.container_number }}</p>
                                 <p class="text-xs text-fg-subtle">{{ row.size_type ?? '' }} · {{ row.location }}</p>

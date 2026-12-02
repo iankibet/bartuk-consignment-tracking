@@ -3,6 +3,7 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({
     meta: {
@@ -42,7 +43,7 @@ const fields = computed(() => [
 
 const editing = ref(null);
 const editOpen = computed({ get: () => editing.value !== null, set: (open) => { if (!open) editing.value = null; } });
-const actions = [{ label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'voyages.update' }];
+const actions = [{ label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'voyages.update' }];
 </script>
 
 <template>
@@ -62,7 +63,9 @@ const actions = [{ label: 'Edit', handler: (row) => { editing.value = row; }, pe
             </ShDialogForm>
         </div>
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
-            <ShTable ref="table" endpoint="admin/voyages:list" :columns="columns" :actions="actions" search-placeholder="Search vessel, voyage, line or port" sort-by="voyages.eta" sort-method="desc" empty-message="No voyages yet." :cache="false" />
+            <ShTable ref="table" endpoint="admin/voyages:list" :columns="columns" search-placeholder="Search vessel, voyage, line or port" sort-by="voyages.eta" sort-method="desc" empty-message="No voyages yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
+</ShTable>
         </div>
         <ShDialogForm v-model:open="editOpen" title="Edit voyage" action="admin/voyages:update" :fields="fields" :current-data="editing" submit-label="Save changes" success-message="Voyage updated" @success="reload" />
     </section>

@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { isClientUser } from '@/lib/app';
 import { statusTone, useBlFormOptions } from './components/blForm';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({ meta: { title: 'Bills of lading' } });
 
@@ -33,7 +34,7 @@ const columns = computed(() => [
 
 const fmt = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const opened = (response) => router.push(`/bls/${response.bl.id}`);
-const actions = [{ label: 'View', link: '/bls/{id}' }];
+const actions = [{ label: 'View', kind: 'view', link: '/bls/{id}' }];
 </script>
 
 <template>
@@ -70,7 +71,7 @@ const actions = [{ label: 'View', link: '/bls/{id}' }];
                 endpoint="ops/bls:list"
                 :params="params"
                 :columns="columns"
-                :actions="actions"
+               
                 row-link="/bls/{id}"
                 :search-placeholder="isClient ? 'Search BL number or vessel' : 'Search BL number, client, vessel or consignee'"
                 sort-by="bls.created_at"
@@ -78,6 +79,7 @@ const actions = [{ label: 'View', link: '/bls/{id}' }];
                 :empty-message="isClient ? 'No consignments for you yet.' : 'No BLs here yet.'"
                 :cache="false"
             >
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" /></template>
                 <template #cell-bl_number="{ row }">
                     <RouterLink :to="`/bls/${row.id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline" @click.stop>{{ row.bl_number }}</RouterLink>
                 </template>

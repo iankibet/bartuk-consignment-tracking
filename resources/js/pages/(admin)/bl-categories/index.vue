@@ -3,6 +3,7 @@ import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable, usePopups } from '@iankibetsh/sh-tailwind';
 import { ChevronRight, FileText, Plus, Receipt } from '@lucide/vue';
 import { onBeforeUnmount, ref } from 'vue';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({
     meta: {
@@ -21,7 +22,7 @@ const openCategory = (row) => popups.open('BlCategory', { type: 'drawer', size: 
 const stop = popups.onClosed(({ name }) => { if (name === 'BlCategory') table.value?.reload(); });
 onBeforeUnmount(() => stop?.());
 
-const actions = [{ label: 'Open', handler: (row) => openCategory(row) }];
+const actions = [{ label: 'Open', kind: 'view', handler: (row) => openCategory(row) }];
 
 const columns = [
     { name: 'name', label: 'Category' },
@@ -53,7 +54,8 @@ const fields = [
             </ShDialogForm>
         </div>
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
-            <ShTable ref="table" endpoint="admin/bl-categories:list" :columns="columns" :actions="actions" sort-by="name" sort-method="asc" search-placeholder="Search categories" empty-message="No categories yet." :cache="false" @row-click="openCategory">
+            <ShTable ref="table" endpoint="admin/bl-categories:list" :columns="columns" sort-by="name" sort-method="asc" search-placeholder="Search categories" empty-message="No categories yet." :cache="false" @row-click="openCategory">
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
                 <template #cell-name="{ row }">
                     <button type="button" class="group/name text-left" @click.stop="openCategory(row)">
                         <span class="flex items-center gap-1 font-semibold text-fg group-hover/name:text-primary-strong">{{ row.name }} <ChevronRight :size="15" class="text-fg-subtle transition group-hover/name:translate-x-0.5" /></span>

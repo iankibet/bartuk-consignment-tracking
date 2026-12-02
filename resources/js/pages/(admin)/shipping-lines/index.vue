@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({
     meta: {
@@ -33,7 +34,7 @@ const fields = [
 const editing = ref(null);
 const editOpen = computed({ get: () => editing.value !== null, set: (open) => { if (!open) editing.value = null; } });
 const editData = computed(() => editing.value && { ...editing.value, is_active: editing.value.is_active ? 1 : 0 });
-const actions = [{ label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'shipping_lines.update' }];
+const actions = [{ label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'shipping_lines.update' }];
 </script>
 
 <template>
@@ -53,7 +54,8 @@ const actions = [{ label: 'Edit', handler: (row) => { editing.value = row; }, pe
             </ShDialogForm>
         </div>
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
-            <ShTable ref="table" endpoint="admin/shipping-lines:list" :columns="columns" :actions="actions" sort-by="name" sort-method="asc" empty-message="No shipping lines yet." :cache="false">
+            <ShTable ref="table" endpoint="admin/shipping-lines:list" :columns="columns" sort-by="name" sort-method="asc" empty-message="No shipping lines yet." :cache="false">
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
                 <template #cell-is_active="{ row }">
                     <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-fg-muted'">{{ row.is_active ? 'Active' : 'Inactive' }}</span>
                 </template>

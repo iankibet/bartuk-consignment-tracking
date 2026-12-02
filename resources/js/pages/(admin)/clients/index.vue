@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import RowActions from '@/components/RowActions.vue';
 
 definePage({
     meta: {
@@ -65,13 +66,13 @@ const editData = computed(() => editing.value && {
 });
 
 const actions = [
-    { label: 'Edit', handler: (row) => { editing.value = row; }, permission: 'clients.update' },
+    { label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'clients.update' },
     {
         label: 'Delete',
+        kind: 'delete',
         url: 'admin/clients:destroy',
         confirm: 'Delete this client? This cannot be undone.',
         permission: 'clients.delete',
-        class: 'text-red-700 dark:text-red-300',
     },
 ];
 
@@ -100,13 +101,14 @@ const reload = () => table.value?.reload();
                 ref="table"
                 endpoint="admin/clients:list"
                 :columns="columns"
-                :actions="actions"
+               
                 search-placeholder="Search by name, KRA PIN, contact or phone"
                 sort-by="name"
                 sort-method="asc"
                 empty-message="No clients yet."
                 :cache="false"
             >
+<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
                 <template #cell-is_active="{ row }">
                     <span
                         class="rounded-full px-2.5 py-1 text-xs font-semibold"
