@@ -41,7 +41,7 @@ class RolesAndClientsTest extends TestCase
         // read-only: they may list and open BLs (scoped to their client), nothing else
         $permissions = $this->stream('auth/user', 'current', [], $token)->json('user.permissions');
         sort($permissions);
-        $this->assertSame(['bls', 'bls.list', 'bls.view', 'clearance', 'clearance.view', 'containers', 'containers.list', 'documents', 'documents.respond', 'documents.view'], $permissions);
+        $this->assertSame(['bls', 'bls.list', 'bls.view', 'clearance', 'clearance.view', 'containers', 'containers.list', 'daily_reports', 'daily_reports.view', 'documents', 'documents.respond', 'documents.view'], $permissions);
         $this->stream('admin/clients', 'list', [], $token)->assertForbidden();
         $this->stream('admin/clients', 'create', [], $token, ['name' => 'Sneaky Ltd'])->assertForbidden();
         $this->stream('admin/users', 'list', [], $token)->assertForbidden();

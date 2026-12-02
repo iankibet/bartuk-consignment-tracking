@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useBreadcrumbLabel } from '@/lib/pageMeta';
 import BlClearance from './components/BlClearance.vue';
 import BlContainers from './components/BlContainers.vue';
+import BlDailyReports from './components/BlDailyReports.vue';
 import BlDocuments from './components/BlDocuments.vue';
 import { statusTone, useBlFormOptions } from './components/blForm';
 import { withData } from '@/lib/formDefaults';
@@ -198,6 +199,8 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
             <BlClearance :bl="bl" @changed="fetchBl" />
 
             <BlDocuments :bl="bl" @changed="fetchBl" />
+
+            <BlDailyReports :bl="bl" />
 
             <div class="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]">
                 <!-- details -->

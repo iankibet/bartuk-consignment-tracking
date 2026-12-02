@@ -92,6 +92,27 @@
                     ]
                 }
             }
+        },
+        "daily_report": {
+            "main": "/admin/daily-report-settings",
+            "roles": [
+                "admin"
+            ],
+            "description": "When the daily status report goes out",
+            "children": {
+                "view": {
+                    "main": "get",
+                    "roles": [
+                        "admin"
+                    ]
+                },
+                "update": {
+                    "main": "update",
+                    "roles": [
+                        "admin"
+                    ]
+                }
+            }
         }
     }
 }

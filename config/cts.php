@@ -15,4 +15,13 @@ return [
         // Warn staff this many days before remarshalling/storage charges start.
         'alert_days_before' => 2,
     ],
+
+    'daily_report' => [
+        // Send the daily status report for every open BL.
+        'enabled' => true,
+        // Local time (config/app.php timezone) the reports go out.
+        'send_time' => '07:00',
+        // Optional address that gets a blind copy of every report (e.g. the agency's ops inbox).
+        'bcc' => null,
+    ],
 ];

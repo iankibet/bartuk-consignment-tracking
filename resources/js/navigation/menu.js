@@ -65,6 +65,7 @@ export const menuGroups = [
                     { label: 'Core', path: '/settings/core', permission: 'settings.notification_messages.list' },
                     { label: 'Charge clock', path: '/settings/core/tab/charge-clock', permission: 'settings.charge_clock.view' },
                     { label: 'Public holidays', path: '/settings/core/tab/public-holidays', permission: 'settings.public_holidays.list' },
+                    { label: 'Daily report', path: '/settings/core/tab/daily-report', permission: 'settings.daily_report.view' },
                 ],
             },
         ],

@@ -7,6 +7,7 @@ use App\Models\Container;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -39,6 +40,31 @@ class LoadingQueue
                 $q->whereIn('containers.status', [ContainerStatus::AtIcd->value, ContainerStatus::AtCfs->value, ContainerStatus::ReadyToLoad->value])
                     ->orWhere(fn (Builder $q) => $q->where('containers.status', ContainerStatus::Discharged->value)->whereRaw("{$route} = 'direct'"));
             });
+    }
+
+    /**
+     * One BL's loadable containers in arrival order, for system use (the
+     * daily report) where there is no signed-in user to scope by.
+     *
+     * @return Collection<int, Container>
+     */
+    public static function forBl(int $blId): Collection
+    {
+        $route = 'COALESCE(containers.clearance_route, bls.clearance_route)';
+
+        return Container::query()
+            ->join('bls', 'bls.id', '=', 'containers.bl_id')
+            ->where('containers.bl_id', $blId)
+            ->where(function (Builder $q) use ($route): void {
+                $q->whereIn('containers.status', [ContainerStatus::AtIcd->value, ContainerStatus::AtCfs->value, ContainerStatus::ReadyToLoad->value])
+                    ->orWhere(fn (Builder $q) => $q->where('containers.status', ContainerStatus::Discharged->value)->whereRaw("{$route} = 'direct'"));
+            })
+            ->whereNotNull('bls.released_at')
+            ->where('bls.kpa_charges_status', 'paid')
+            ->whereNotExists(self::unpaidKpaOnContainer())
+            ->whereNotExists(self::openHold())
+            ->orderByRaw(self::ARRIVAL)->orderBy('containers.id')
+            ->get(['containers.*', DB::raw(self::ARRIVAL.' as arrived_on')]);
     }
 
     /** Containers that may load now (ready or not yet marked). */
