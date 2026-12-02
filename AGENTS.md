@@ -57,6 +57,10 @@ own client's records. Give new client-owned models that trait.
    | Overlay that's linkable, survives refresh, closes on Back or stacks | URL popup (`ShPopups`) | a dialog plus manual query syncing |
    | One-click request | `ShConfirmAction` / `ShSilentAction` | `window.confirm` + axios |
 
+   **Every table row has a visible action**, even when the row itself is clickable:
+   a drill-down is labelled ("View", "Open", "View BL"), so it is never only a
+   hidden row click.
+
    `pages/(admin)/departments/index.vue` still hand-rolls its create modal + form.
    It is **legacy, not the pattern to copy.**
 

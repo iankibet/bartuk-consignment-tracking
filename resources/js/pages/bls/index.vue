@@ -33,6 +33,7 @@ const columns = computed(() => [
 
 const fmt = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const opened = (response) => router.push(`/bls/${response.bl.id}`);
+const actions = [{ label: 'View', link: '/bls/{id}' }];
 </script>
 
 <template>
@@ -69,6 +70,7 @@ const opened = (response) => router.push(`/bls/${response.bl.id}`);
                 endpoint="ops/bls:list"
                 :params="params"
                 :columns="columns"
+                :actions="actions"
                 row-link="/bls/{id}"
                 :search-placeholder="isClient ? 'Search BL number or vessel' : 'Search BL number, client, vessel or consignee'"
                 sort-by="bls.created_at"

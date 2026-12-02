@@ -84,8 +84,10 @@ const multiActions = [
     { label: 'Mark loaded', handler: (rows) => { marking.value = { status: 'loaded', rows }; }, permission: 'loading_queue.update' },
 ];
 const rowActions = [
+    { label: 'View BL', link: '/bls/{bl_id}' },
     { label: 'Loaded', handler: (row) => { marking.value = { status: 'loaded', rows: [row] }; }, permission: 'loading_queue.update' },
 ];
+const waitingActions = [{ label: 'View BL', link: '/bls/{bl_id}' }];
 </script>
 
 <template>
@@ -143,7 +145,7 @@ const rowActions = [
                 <template #tab-waiting>
                     <div class="mt-4 space-y-3">
                         <p class="text-sm text-fg-muted">On the ground but not cleared yet, longest waiting first. Open the BL to record releases, payments or lift holds.</p>
-                        <ShTable ref="waitingTable" endpoint="ops/loading-queue:waiting" :columns="waitingColumns" search-placeholder="Search container, BL or client" empty-message="Nothing is waiting for clearance." :cache="false">
+                        <ShTable ref="waitingTable" endpoint="ops/loading-queue:waiting" :columns="waitingColumns" :actions="waitingActions" row-link="/bls/{bl_id}" search-placeholder="Search container, BL or client" empty-message="Nothing is waiting for clearance." :cache="false">
                             <template #cell-container_number="{ row }">
                                 <p class="font-mono font-semibold text-fg">{{ row.container_number }}</p>
                                 <p class="text-xs text-fg-subtle">{{ row.size_type ?? '' }} · {{ row.location }}</p>

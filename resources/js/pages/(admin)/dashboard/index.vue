@@ -55,6 +55,10 @@ const ICON_TONES = { critical: 'text-red-700 dark:text-red-300', warning: 'text-
 const maxStage = computed(() => Math.max(1, ...(s.value?.stages ?? []).map((x) => x.count)));
 const openStage = (stage) => router.push({ path: '/bls', query: { status: stage.status } });
 
+// every row has a visible action; the whole row opens the BL too
+const viewBl = [{ label: 'View BL', link: '/bls/{bl_id}' }];
+const viewArrival = [{ label: 'View', link: '/bls/{id}' }];
+
 const chargeColumns = [
     { name: 'container_number', label: 'Container' },
     { name: 'bl_number', label: 'BL / client' },
@@ -122,10 +126,10 @@ const chargeLine = (row) => {
                 <h2 class="font-semibold text-fg">Storage &amp; remarshalling charges</h2>
                 <p class="mt-0.5 text-sm text-fg-muted">Containers still on the ground whose charges are running or start soon. Clear or load them first.</p>
                 <div class="mt-4">
-                    <ShTable endpoint="ops/dashboard:charges" :columns="chargeColumns" :searchable="false" :per-page="10" empty-message="No charges running or due soon." :cache="false">
+                    <ShTable endpoint="ops/dashboard:charges" :columns="chargeColumns" :actions="viewBl" row-link="/bls/{bl_id}" :searchable="false" :per-page="10" empty-message="No charges running or due soon." :cache="false">
                         <template #cell-container_number="{ row }"><span class="font-mono font-semibold text-fg">{{ row.container_number }}</span></template>
                         <template #cell-bl_number="{ row }">
-                            <RouterLink :to="`/bls/${row.bl_id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline">{{ row.bl_number }}</RouterLink>
+                            <RouterLink :to="`/bls/${row.bl_id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline" @click.stop>{{ row.bl_number }}</RouterLink>
                             <p class="text-xs text-fg-muted">{{ row.client }}</p>
                         </template>
                         <template #cell-first_charge_on="{ row }">
@@ -145,9 +149,9 @@ const chargeLine = (row) => {
                 <h2 class="font-semibold text-fg">Arriving soon</h2>
                 <p class="mt-0.5 text-sm text-fg-muted">Vessels due in the next 7 days (or a little overdue) with no arrival recorded.</p>
                 <div class="mt-4">
-                    <ShTable endpoint="ops/dashboard:arriving" :columns="arrivalColumns" :searchable="false" :per-page="10" empty-message="No vessels due this week." :cache="false">
+                    <ShTable endpoint="ops/dashboard:arriving" :columns="arrivalColumns" :actions="viewArrival" row-link="/bls/{id}" :searchable="false" :per-page="10" empty-message="No vessels due this week." :cache="false">
                         <template #cell-bl_number="{ row }">
-                            <RouterLink :to="`/bls/${row.id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline">{{ row.bl_number }}</RouterLink>
+                            <RouterLink :to="`/bls/${row.id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline" @click.stop>{{ row.bl_number }}</RouterLink>
                             <p class="text-xs text-fg-muted">{{ row.client }}</p>
                         </template>
                         <template #cell-vessel_name="{ row }"><span class="text-sm">{{ row.vessel_name }} / {{ row.voyage_number }}</span></template>
@@ -163,12 +167,12 @@ const chargeLine = (row) => {
                 <h2 class="font-semibold text-fg">Needs attention</h2>
                 <p class="mt-0.5 text-sm text-fg-muted">Open holds first, then other issues, oldest first.</p>
                 <div class="mt-4">
-                    <ShTable endpoint="ops/dashboard:attention" :columns="attentionColumns" :searchable="false" :per-page="10" empty-message="Nothing open. Good." :cache="false">
+                    <ShTable endpoint="ops/dashboard:attention" :columns="attentionColumns" :actions="viewBl" row-link="/bls/{bl_id}" :searchable="false" :per-page="10" empty-message="Nothing open. Good." :cache="false">
                         <template #cell-title="{ row }">
                             <p class="font-semibold text-fg"><span v-if="row.kind === 'hold'" class="mr-1.5 rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300">Hold</span>{{ row.title }}</p>
                         </template>
                         <template #cell-bl_number="{ row }">
-                            <RouterLink :to="`/bls/${row.bl_id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline">{{ row.bl_number }}</RouterLink>
+                            <RouterLink :to="`/bls/${row.bl_id}`" class="font-semibold text-fg hover:text-primary-strong hover:underline" @click.stop>{{ row.bl_number }}</RouterLink>
                             <p class="text-xs text-fg-muted">{{ row.client }}</p>
                         </template>
                         <template #cell-raised_at="{ row }"><span class="whitespace-nowrap text-sm">{{ fmt(row.raised_at) }}</span></template>
