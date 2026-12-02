@@ -26,5 +26,5 @@ export const isAdminUser = (user) => ADMIN_ROLES.includes(user?.role);
 export const isBackOfficeUser = (user) => BACK_OFFICE_ROLES.includes(user?.role);
 export const isClientUser = (user) => user?.role === 'client';
 
-// Everyone lands on the BL list (clients see only their own BLs there).
-export const homePathFor = () => '/bls';
+// Back office lands on the dashboard; clients on their consignments.
+export const homePathFor = (user) => (isBackOfficeUser(user) ? '/dashboard' : '/bls');

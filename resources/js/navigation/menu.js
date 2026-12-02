@@ -3,6 +3,7 @@ import {
     Building2,
     Contact,
     FileText,
+    LayoutDashboard,
     Layers,
     Ship,
     Truck,
@@ -28,6 +29,7 @@ export const menuGroups = [
     {
         label: 'Operations',
         items: [
+            { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
             { label: 'Bills of lading', path: '/bls', icon: FileText, permission: 'bls.list' },
             { label: 'Loading queue', path: '/loading-queue', icon: Truck, permission: 'loading_queue.list' },
             { label: 'Voyages', path: '/voyages', icon: Ship, permission: 'voyages.list' },

@@ -3,7 +3,7 @@ import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { isClientUser } from '@/lib/app';
 import { statusTone, useBlFormOptions } from './components/blForm';
 import { withData } from '@/lib/formDefaults';
@@ -16,7 +16,8 @@ const isClient = computed(() => isClientUser(userStore.user));
 const { options, load, fields, onFieldChanged, draft, resetDraft } = useBlFormOptions();
 onMounted(load);
 
-const statusFilter = ref('open');
+const route = useRoute();
+const statusFilter = ref(route.query.status ? String(route.query.status) : 'open');
 const params = computed(() => (statusFilter.value === 'all' ? {} : { status: statusFilter.value }));
 
 const columns = computed(() => [

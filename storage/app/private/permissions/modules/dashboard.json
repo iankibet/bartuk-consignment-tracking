@@ -1,0 +1,9 @@
+{
+    "main": "ops/dashboard",
+    "roles": ["admin", "staff"],
+    "label": "Dashboard",
+    "description": "The operations dashboard",
+    "children": {
+        "view": { "main": "summary", "roles": ["admin", "staff"], "urls": ["charges", "arriving", "attention"] }
+    }
+}
