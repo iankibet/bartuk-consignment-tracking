@@ -2,6 +2,8 @@
 
 Import clearing and consignment tracking for a clearing agent: each Bill of Lading and its containers from Mombasa (ICD, CFS or direct clearance) to the client's factory, with a daily status email per BL. Project plan, requirements and data model: Kaziflow project **CTS**.
 
+**Deploying:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). **Acceptance testing:** [docs/UAT.md](docs/UAT.md).
+
 Built from the sh-tailwind-laravel template: **Laravel 13** + **Vue 3**, using the **Streamline** convention as the API transport instead of conventional controllers and route files. The frontend is a Vue SPA served from a single Blade view; everything else is data fetched over Streamline.
 
 ---
