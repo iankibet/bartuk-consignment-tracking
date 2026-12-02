@@ -5,6 +5,7 @@ import {
     FileText,
     Layers,
     Ship,
+    Truck,
     Settings,
     ScrollText,
     ShieldCheck,
@@ -28,6 +29,7 @@ export const menuGroups = [
         label: 'Operations',
         items: [
             { label: 'Bills of lading', path: '/bls', icon: FileText, permission: 'bls.list' },
+            { label: 'Loading queue', path: '/loading-queue', icon: Truck, permission: 'loading_queue.list' },
             { label: 'Voyages', path: '/voyages', icon: Ship, permission: 'voyages.list' },
             { label: 'Shipping lines', path: '/shipping-lines', icon: Anchor, permission: 'shipping_lines.list' },
             { label: 'BL categories', path: '/bl-categories', icon: Layers, permission: 'bl_categories.list' },

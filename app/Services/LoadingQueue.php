@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ContainerStatus;
+use App\Models\Container;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The FIFO loading queue, per BL.
+ *
+ * A container is "on the ground" when it is at the ICD / CFS (or discharged at
+ * Mombasa, for direct clearance) or already marked ready. It may load when:
+ *   - its BL is released by all required authorities,
+ *   - its BL's KPA charges are paid and it has no unpaid KPA charge of its own,
+ *   - there is no open hold on it or on its BL.
+ * Within each BL, loadable containers queue by arrival (ICD/CFS arrival, or
+ * discharge for direct clearance), then by id.
+ */
+class LoadingQueue
+{
+    /** Arrival used for FIFO and waiting days. */
+    public const ARRIVAL = 'COALESCE(containers.arrived_icd_at, containers.discharged_at)';
+
+    /** Containers on the ground (any clearance state), joined with their BL and client. */
+    public static function onGround(?User $user): Builder
+    {
+        $route = 'COALESCE(containers.clearance_route, bls.clearance_route)';
+
+        return Container::query()
+            ->visibleTo($user)
+            ->join('bls', 'bls.id', '=', 'containers.bl_id')
+            ->leftJoin('clients', 'clients.id', '=', 'bls.client_id')
+            ->where(function (Builder $q) use ($route): void {
+                $q->whereIn('containers.status', [ContainerStatus::AtIcd->value, ContainerStatus::AtCfs->value, ContainerStatus::ReadyToLoad->value])
+                    ->orWhere(fn (Builder $q) => $q->where('containers.status', ContainerStatus::Discharged->value)->whereRaw("{$route} = 'direct'"));
+            });
+    }
+
+    /** Containers that may load now (ready or not yet marked). */
+    public static function loadable(?User $user): Builder
+    {
+        return self::onGround($user)
+            ->whereNotNull('bls.released_at')
+            ->where('bls.kpa_charges_status', 'paid')
+            ->whereNotExists(self::unpaidKpaOnContainer())
+            ->whereNotExists(self::openHold());
+    }
+
+    /** On the ground but not loadable yet. */
+    public static function waiting(?User $user): Builder
+    {
+        return self::onGround($user)->where(function (Builder $q): void {
+            $q->whereNull('bls.released_at')
+                ->orWhere('bls.kpa_charges_status', '!=', 'paid')
+                ->orWhereExists(self::unpaidKpaOnContainer())
+                ->orWhereExists(self::openHold());
+        });
+    }
+
+    /**
+     * Columns for a queue listing: position within the BL (#1 loads first),
+     * arrival and days waiting, plus BL/client details.
+     *
+     * @return array<int, mixed>
+     */
+    public static function columns(): array
+    {
+        $arrival = self::ARRIVAL;
+
+        return [
+            'containers.*',
+            'bls.bl_number', 'bls.released_at as bl_released_at', 'bls.kpa_charges_status',
+            'clients.name as client',
+            DB::raw("{$arrival} as arrived_on"),
+            DB::raw("ROW_NUMBER() OVER (PARTITION BY containers.bl_id ORDER BY {$arrival}, containers.id) as queue_position"),
+            DB::raw(self::openHoldCountSql().' as open_holds'),
+            DB::raw(self::unpaidKpaCountSql().' as unpaid_container_kpa'),
+        ];
+    }
+
+    /**
+     * Containers of the given ids that would load ahead of an earlier
+     * loadable container of the same BL (FIFO skipped).
+     *
+     * @param  array<int, int>  $ids
+     * @return array<int, string> container numbers jumped over
+     */
+    public static function skippedBy(array $ids, ?User $user): array
+    {
+        $selected = Container::query()->whereIn('id', $ids)->get(['id', 'bl_id', 'arrived_icd_at', 'discharged_at']);
+        $skipped = [];
+        foreach ($selected->groupBy('bl_id') as $blId => $boxes) {
+            $latest = $boxes->map(fn ($c) => ($c->arrived_icd_at ?? $c->discharged_at)?->toDateString())->filter()->max();
+            if (! $latest) {
+                continue;
+            }
+            $skipped = [...$skipped, ...self::loadable($user)
+                ->where('containers.bl_id', $blId)
+                ->whereNotIn('containers.id', $ids)
+                ->whereRaw(self::ARRIVAL.' < ?', [$latest])
+                ->pluck('containers.container_number')->all()];
+        }
+
+        return $skipped;
+    }
+
+    private static function unpaidKpaOnContainer(): \Closure
+    {
+        return fn (QueryBuilder $q) => $q->from('bl_charges')
+            ->whereColumn('bl_charges.container_id', 'containers.id')
+            ->where('bl_charges.authority', 'kpa')
+            ->where('bl_charges.status', '!=', 'paid');
+    }
+
+    private static function openHold(): \Closure
+    {
+        return fn (QueryBuilder $q) => $q->from('issues')
+            ->whereColumn('issues.bl_id', 'containers.bl_id')
+            ->where('issues.kind', 'hold')
+            ->where('issues.status', 'open')
+            ->where(fn (QueryBuilder $q) => $q->whereNull('issues.container_id')->orWhereColumn('issues.container_id', 'containers.id'));
+    }
+
+    private static function openHoldCountSql(): string
+    {
+        return "(SELECT COUNT(*) FROM issues WHERE issues.bl_id = containers.bl_id AND issues.kind = 'hold' AND issues.status = 'open'"
+            .' AND (issues.container_id IS NULL OR issues.container_id = containers.id))';
+    }
+
+    private static function unpaidKpaCountSql(): string
+    {
+        return "(SELECT COUNT(*) FROM bl_charges WHERE bl_charges.container_id = containers.id AND bl_charges.authority = 'kpa' AND bl_charges.status != 'paid')";
+    }
+}

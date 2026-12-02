@@ -122,6 +122,7 @@ class DatabaseSeeder extends Seeder
 
         $this->seedCategories();
         $this->seedClearance($staff);
+        $this->seedClearedBl($staff);
 
         // model events are off while seeding, so work out charge start dates here
         ChargeClock::forget();
@@ -186,6 +187,40 @@ class DatabaseSeeder extends Seeder
             $foods->authorityReleases()->create(['authority' => 'kra_customs', 'recorded_by' => $staff->id]);
             $foods->authorityReleases()->create(['authority' => 'port_health', 'recorded_by' => $staff->id]);
             $foods->refreshClearance($staff);
+        }
+    }
+
+    /** A fully cleared BL, so the loading queue has something in it. */
+    private function seedClearedBl(User $staff): void
+    {
+        if (Bl::query()->where('bl_number', 'MEDUKE5390044')->exists()) {
+            return;
+        }
+        $client = Client::query()->where('name', 'Mombasa Steel Importers')->firstOrFail();
+        $voyage = Voyage::query()->where('vessel_name', 'MSC Daniela')->firstOrFail();
+        $bl = Bl::query()->create([
+            'bl_number' => 'MEDUKE5390044', 'client_id' => $client->id, 'bl_category_id' => BlCategory::query()->where('name', 'Steel')->value('id'),
+            'shipping_line_id' => $voyage->shipping_line_id, 'voyage_id' => $voyage->id, 'clearance_route' => 'icd',
+            'consignee' => $client->name, 'goods_description' => 'Galvanised steel sheets',
+            'remarshalling_free_days' => 4, 'storage_free_days' => 4, 'allocated_at' => now()->subDays(14)->toDateString(), 'created_by' => $staff->id,
+        ]);
+        foreach ([BlStatus::EntryLodged, BlStatus::VesselExpected, BlStatus::Arrived, BlStatus::Discharged, BlStatus::Released, BlStatus::KpaPaid] as $i => $step) {
+            $bl->changeStatus($step, now()->subDays(12 - 2 * $i), $staff);
+        }
+        $bl->authorityReleases()->create(['authority' => 'kra_customs', 'released_at' => now()->subDays(3)->toDateString(), 'reference' => 'RO-2026-11702', 'recorded_by' => $staff->id]);
+        $bl->authorityReleases()->create(['authority' => 'kebs', 'released_at' => now()->subDays(2)->toDateString(), 'reference' => 'COC-88120', 'recorded_by' => $staff->id]);
+        $bl->charges()->create(['authority' => 'kpa', 'description' => 'Wharfage', 'amount' => 176000, 'currency' => 'KES', 'status' => 'paid', 'paid_at' => now()->subDay()->toDateString(), 'receipt_number' => 'KPA-55301', 'recorded_by' => $staff->id]);
+        $bl->refreshClearance($staff);
+
+        foreach ([['401300', 6, true], ['401301', 5, false], ['401302', 3, false]] as [$serial, $daysAgo, $ready]) {
+            $base = 'MSCU'.$serial;
+            $container = $bl->containers()->create(['container_number' => $base.ContainerNumber::checkDigit($base), 'size_type' => '40HC']);
+            $container->changeStatus(ContainerStatus::Discharged, now()->subDays($daysAgo + 2)->setTime(9, 0), $staff);
+            $container->changeStatus(ContainerStatus::RailedToIcd, now()->subDays($daysAgo + 1)->setTime(9, 0), $staff);
+            $container->changeStatus(ContainerStatus::AtIcd, now()->subDays($daysAgo)->setTime(9, 0), $staff);
+            if ($ready) {
+                $container->changeStatus(ContainerStatus::ReadyToLoad, now()->subDay()->setTime(9, 0), $staff);
+            }
         }
     }
 

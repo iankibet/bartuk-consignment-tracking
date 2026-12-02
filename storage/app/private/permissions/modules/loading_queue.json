@@ -1,0 +1,10 @@
+{
+    "main": "ops/loading-queue",
+    "roles": ["admin", "staff"],
+    "label": "Loading queue",
+    "description": "FIFO loading queue per BL and containers waiting for clearance",
+    "children": {
+        "list": { "main": "queue", "roles": ["admin", "staff"], "urls": ["waiting", "counts"] },
+        "update": { "main": "mark", "roles": ["admin", "staff"], "description": "Mark containers ready for loading or loaded" }
+    }
+}
