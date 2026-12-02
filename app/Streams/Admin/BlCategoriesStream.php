@@ -35,7 +35,7 @@ class BlCategoriesStream extends Stream
     {
         return [
             'status' => 'success',
-            'category' => BlCategory::query()->withCount('bls')->findOrFail($id ?? request()->integer('id')),
+            'category' => BlCategory::query()->withCount(['bls', 'chargeTemplates', 'documentTypes'])->findOrFail($id ?? request()->integer('id')),
             'payees' => collect(BlCharge::PAYEES)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values()->all(),
         ];
     }

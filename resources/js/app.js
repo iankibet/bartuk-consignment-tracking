@@ -48,6 +48,7 @@ app.use(ShTailwind, {
     // URL popups, rendered by <ShPopups /> in App.vue (see .claude/skills/sh-tailwind-popups)
     popups: {
         AccessLogDetails: () => import('@/pages/(admin)/access-logs/components/AccessLogDetails.vue'),
+        BlCategory: () => import('@/pages/(admin)/bl-categories/components/CategoryPanel.vue'),
     },
 });
 app.use(router);
