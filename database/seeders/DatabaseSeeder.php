@@ -10,6 +10,7 @@ use App\Models\ChargeTemplate;
 use App\Models\Client;
 use App\Models\Core\Department;
 use App\Models\Core\DepartmentPermission;
+use App\Models\DocumentType;
 use App\Models\ShippingLine;
 use App\Models\User;
 use App\Models\Voyage;
@@ -145,6 +146,18 @@ class DatabaseSeeder extends Seeder
             }
         }
 
+        $documents = [
+            'Steel' => [['Bill of lading', true], ['Commercial invoice', true], ['Packing list', true], ['IDF', true], ['KEBS certificate of conformity', true], ['Mill test certificate', false]],
+            'Foodstuffs' => [['Bill of lading', true], ['Commercial invoice', true], ['Packing list', true], ['IDF', true], ['Port Health certificate', true], ['Certificate of origin', false]],
+            'Vehicles' => [['Bill of lading', true], ['Commercial invoice', true], ['Logbook / export certificate', true], ['Pre-shipment inspection', true]],
+        ];
+        foreach ($documents as $name => $types) {
+            $category = BlCategory::query()->where('name', $name)->firstOrFail();
+            foreach ($types as $i => [$type, $required]) {
+                DocumentType::query()->firstOrCreate(['bl_category_id' => $category->id, 'name' => $type], ['is_required' => $required, 'sort' => $i]);
+            }
+        }
+
         foreach (['MEDUKE5480012' => 'Steel', 'MEDUKE5480013' => 'Foodstuffs', 'MAEU450S77812' => 'Steel'] as $number => $name) {
             Bl::query()->where('bl_number', $number)->whereNull('bl_category_id')
                 ->update(['bl_category_id' => BlCategory::query()->where('name', $name)->value('id')]);
@@ -162,6 +175,10 @@ class DatabaseSeeder extends Seeder
             $steel->charges()->create(['authority' => 'kpa', 'description' => 'Verification / handling', 'amount' => 42000, 'currency' => 'KES', 'status' => 'assessed', 'recorded_by' => $staff->id]);
             $steel->issues()->create(['kind' => 'hold', 'title' => 'KEBS inspection hold', 'details' => 'Samples taken from 2 coils for testing.', 'status' => 'open', 'raised_at' => now()->subDay()->setTime(11, 30), 'raised_by' => $staff->id]);
             $steel->refreshClearance($staff);
+            $steel->documentRequests()->create([
+                'document_type_id' => DocumentType::query()->where('bl_category_id', $steel->bl_category_id)->where('name', 'Packing list')->value('id'),
+                'type_name' => 'Packing list', 'message' => 'Please send the packing list with coil numbers and weights.', 'requested_by' => $staff->id,
+            ]);
         }
 
         $foods = Bl::query()->where('bl_number', 'MEDUKE5480013')->first();

@@ -51,6 +51,30 @@ const templateFields = computed(() => [
     { name: 'currency', type: 'select', label: 'Currency', required: true, value: 'KES', options: ['KES', 'USD'] },
     { name: 'is_active', type: 'select', label: 'Status', value: 1, options: [{ value: 1, label: 'Offered on BLs' }, { value: 0, label: 'Hidden' }] },
 ]);
+// ── document types (the BL document checklist) ─────────────
+const docTable = ref(null);
+const reloadDocs = () => docTable.value?.reload();
+const docColumns = [
+    { name: 'name', label: 'Document' },
+    { name: 'is_required', label: 'Required' },
+    { name: 'sort', label: 'Order' },
+    { name: 'source', label: 'Added', sortable: false },
+    { name: 'is_active', label: 'Status' },
+];
+const docFields = [
+    { name: 'name', label: 'Document', required: true, placeholder: 'e.g. Commercial invoice' },
+    { name: 'is_required', type: 'select', label: 'Required on every BL?', value: 1, options: [{ value: 1, label: 'Required (flagged when missing)' }, { value: 0, label: 'Optional' }] },
+    { name: 'sort', type: 'number', min: 0, label: 'Order in the checklist', value: 0 },
+    { name: 'is_active', type: 'select', label: 'Status', value: 1, options: [{ value: 1, label: 'In the checklist' }, { value: 0, label: 'Hidden' }] },
+];
+const editingDoc = ref(null);
+const editDocOpen = computed({ get: () => editingDoc.value !== null, set: (open) => { if (!open) editingDoc.value = null; } });
+const editDocData = computed(() => editingDoc.value && { ...editingDoc.value, is_required: editingDoc.value.is_required ? 1 : 0, is_active: editingDoc.value.is_active ? 1 : 0 });
+const docActions = [
+    { label: 'Edit', handler: (row) => { editingDoc.value = row; }, permission: 'bl_categories.update' },
+    { label: 'Remove', url: 'admin/bl-categories:deleteDocumentType', confirm: 'Remove this document type? Files already uploaded keep their name.', permission: 'bl_categories.update', class: 'text-red-700 dark:text-red-300' },
+];
+
 const editing = ref(null);
 const editOpen = computed({ get: () => editing.value !== null, set: (open) => { if (!open) editing.value = null; } });
 const editData = computed(() => editing.value && { ...editing.value, is_active: editing.value.is_active ? 1 : 0 });
@@ -120,6 +144,40 @@ const actions = [
                 </div>
             </div>
 
+            <div class="rounded-[1.5rem] border border-line bg-surface p-6">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h2 class="font-semibold text-fg">Documents</h2>
+                        <p class="mt-0.5 text-sm text-fg-muted">The checklist on every {{ category.name }} BL. Required ones are flagged when missing. New types uploaded on a BL are added here as optional.</p>
+                    </div>
+                    <ShDialogForm
+                        v-if="canEdit"
+                        title="Add document type"
+                        action="admin/bl-categories:saveDocumentType"
+                        :fields="docFields"
+                        :pre-submit="(data) => ({ ...data, bl_category_id: category.id })"
+                        submit-label="Add document"
+                        success-message="Document type added"
+                        btn-class="inline-flex shrink-0 items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition hover:bg-primary-hover"
+                        @success="reloadDocs"
+                    >
+                        <template #trigger><Plus :size="17" /> Add document</template>
+                    </ShDialogForm>
+                </div>
+                <div class="mt-4">
+                    <ShTable ref="docTable" endpoint="admin/bl-categories:documentTypes" :params="params" :columns="docColumns" :actions="docActions" sort-by="sort" sort-method="asc" search-placeholder="Search documents" empty-message="No document types yet." :cache="false">
+                        <template #cell-is_required="{ row }">
+                            <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.is_required ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'bg-muted text-fg-muted'">{{ row.is_required ? 'Required' : 'Optional' }}</span>
+                        </template>
+                        <template #cell-source="{ row }"><span class="text-sm text-fg-muted">{{ row.source === 'custom' ? 'From a BL' : 'Set up here' }}</span></template>
+                        <template #cell-is_active="{ row }">
+                            <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-fg-muted'">{{ row.is_active ? 'In checklist' : 'Hidden' }}</span>
+                        </template>
+                    </ShTable>
+                </div>
+            </div>
+
+            <ShDialogForm v-model:open="editDocOpen" title="Edit document type" action="admin/bl-categories:saveDocumentType" :fields="withData(docFields, editDocData)" :current-data="editDocData" submit-label="Save changes" success-message="Document type updated" @success="reloadDocs" />
             <ShDialogForm v-model:open="editOpen" title="Edit preset charge" action="admin/bl-categories:saveTemplate" :fields="withData(templateFields, editData)" :current-data="editData" submit-label="Save changes" success-message="Preset updated" @success="reload" />
         </section>
     </div>

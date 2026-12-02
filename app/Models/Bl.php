@@ -83,6 +83,18 @@ class Bl extends Model
         return $this->hasMany(BlCharge::class);
     }
 
+    /** @return HasMany<Document, $this> */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(Document::class);
+    }
+
+    /** @return HasMany<DocumentRequest, $this> */
+    public function documentRequests(): HasMany
+    {
+        return $this->hasMany(DocumentRequest::class);
+    }
+
     /** @return HasMany<Issue, $this> */
     public function issues(): HasMany
     {

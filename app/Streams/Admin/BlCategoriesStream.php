@@ -5,6 +5,7 @@ namespace App\Streams\Admin;
 use App\Models\BlCategory;
 use App\Models\BlCharge;
 use App\Models\ChargeTemplate;
+use App\Models\DocumentType;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
 use Iankibet\Streamline\Stream;
@@ -24,7 +25,7 @@ class BlCategoriesStream extends Stream
     {
         return BlCategory::query()
             ->select(['id', 'name', 'description', 'is_active', 'created_at'])
-            ->withCount(['chargeTemplates', 'bls'])
+            ->withCount(['chargeTemplates', 'documentTypes', 'bls'])
             ->tableResponse(['name', 'description']);
     }
 
@@ -105,6 +106,49 @@ class BlCategoriesStream extends Stream
         ShRepository::storeLog('charge_template_deleted', "Removed preset charge {$template->name}", $template);
 
         return ['status' => 'success', 'message' => 'Preset charge removed'];
+    }
+
+    // ── document types (the BL's document checklist) ─────────────────
+
+    #[Permission('bl_categories.list')]
+    public function documentTypes(?int $categoryId = null): Response
+    {
+        return DocumentType::query()
+            ->where('bl_category_id', $categoryId ?? request()->integer('bl_category_id'))
+            ->select(['id', 'bl_category_id', 'name', 'is_required', 'sort', 'is_active', 'source'])
+            ->tableResponse(['name']);
+    }
+
+    /** @return array{status: string, type: DocumentType} */
+    #[Permission('bl_categories.update')]
+    public function saveDocumentType(): array
+    {
+        $type = request()->integer('id') ? DocumentType::query()->findOrFail(request()->integer('id')) : new DocumentType;
+        $categoryId = $type->bl_category_id ?? request()->integer('bl_category_id');
+        BlCategory::query()->findOrFail($categoryId);
+
+        $data = Validator::validate(request()->all(), [
+            'name' => ['required', 'string', 'max:255', Rule::unique('document_types', 'name')->where('bl_category_id', $categoryId)->ignore($type->id)],
+            'is_required' => ['boolean'],
+            'sort' => ['nullable', 'integer', 'min:0', 'max:1000'],
+            'is_active' => ['boolean'],
+        ], ['name.unique' => 'This category already has that document type.']);
+
+        $type->fill([...$data, 'bl_category_id' => $categoryId, 'sort' => $data['sort'] ?? $type->sort ?? 0])->save();
+        ShRepository::storeLog('document_type_saved', "Saved document type {$type->name}", $type);
+
+        return ['status' => 'success', 'type' => $type->fresh()];
+    }
+
+    /** @return array{status: string, message: string} */
+    #[Permission('bl_categories.update')]
+    public function deleteDocumentType(?int $id = null): array
+    {
+        $type = DocumentType::query()->findOrFail($id ?? request()->integer('id'));
+        $type->delete(); // uploaded documents keep their type name
+        ShRepository::storeLog('document_type_deleted', "Removed document type {$type->name}", $type);
+
+        return ['status' => 'success', 'message' => 'Document type removed'];
     }
 
     /** @return array{status: string, category: BlCategory} */

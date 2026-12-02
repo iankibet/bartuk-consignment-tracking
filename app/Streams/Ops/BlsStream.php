@@ -149,6 +149,7 @@ class BlsStream extends Stream
         // containers go with the BL (FK cascade); their history has no FK, so clear it here
         StatusEvent::query()->where('subject_type', (new Container)->getMorphClass())
             ->whereIn('subject_id', $bl->containers()->select('id'))->delete();
+        $bl->documents()->get()->each->delete(); // deletes the files as well
         $bl->statusEvents()->delete();
         $bl->delete();
         ShRepository::storeLog('bl_deleted', "Deleted BL {$bl->bl_number}", $bl);

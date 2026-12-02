@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router';
 definePage({
     meta: {
         title: 'BL categories',
-        description: 'Kinds of consignment and their usual charges, offered as a list when adding charges to a BL.',
+        description: 'Kinds of consignment with their usual charges and documents, offered on every BL of that kind.',
     },
 });
 
@@ -18,6 +18,7 @@ const columns = [
     { name: 'name', label: 'Category' },
     { name: 'description', label: 'Description' },
     { name: 'charge_templates_count', label: 'Preset charges', sortable: false },
+    { name: 'document_types_count', label: 'Documents', sortable: false },
     { name: 'bls_count', label: 'BLs', sortable: false },
     { name: 'is_active', label: 'Status' },
 ];

@@ -71,4 +71,26 @@ return [
         'action_url' => '/bls/{bl_id}',
         'placeholders' => ['bl_number', 'client', 'count', 'details', 'bl_id'],
     ],
+
+    'document_requested' => [
+        'subject' => 'Please upload: {type} (BL {bl_number})',
+        'mail' => "Hi,\n\nWe need the {type} for BL {bl_number}. Please upload it from the BL page.\n\n{message}",
+        'sms' => 'Please upload the {type} for BL {bl_number}.',
+        'whatsapp' => 'Please upload the {type} for BL {bl_number}. {message}',
+        'channels' => ['database', 'mail'],
+        'action_label' => 'Upload document',
+        'action_url' => '/bls/{bl_id}',
+        'placeholders' => ['type', 'bl_number', 'bl_id', 'message'],
+    ],
+
+    'document_received' => [
+        'subject' => '{client} uploaded {type} (BL {bl_number})',
+        'mail' => '{client} uploaded the {type} you requested for BL {bl_number}.',
+        'sms' => '{client} uploaded {type} for BL {bl_number}.',
+        'whatsapp' => '{client} uploaded {type} for BL {bl_number}.',
+        'channels' => ['database'],
+        'action_label' => 'Open BL',
+        'action_url' => '/bls/{bl_id}',
+        'placeholders' => ['client', 'type', 'bl_number', 'bl_id'],
+    ],
 ];

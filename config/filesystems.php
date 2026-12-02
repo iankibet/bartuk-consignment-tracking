@@ -15,6 +15,10 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    // BL documents: a private disk; downloads use temporary (signed) URLs.
+    // Point DOCUMENTS_DISK at an s3/R2 disk in production.
+    'documents_disk' => env('DOCUMENTS_DISK', 'local'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

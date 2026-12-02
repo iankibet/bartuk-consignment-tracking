@@ -16,6 +16,12 @@ class BlCategory extends Model
         return $this->hasMany(ChargeTemplate::class);
     }
 
+    /** @return HasMany<DocumentType, $this> */
+    public function documentTypes(): HasMany
+    {
+        return $this->hasMany(DocumentType::class);
+    }
+
     /** @return HasMany<Bl, $this> */
     public function bls(): HasMany
     {
