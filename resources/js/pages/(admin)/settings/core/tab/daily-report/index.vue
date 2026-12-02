@@ -36,11 +36,11 @@ const save = async () => {
         <form v-else class="space-y-6" @submit.prevent="save">
             <div>
                 <h2 class="font-semibold text-fg">Daily status report</h2>
-                <p class="mt-1 text-sm text-fg-muted">Every open BL gets one email a day with ETA/ATA, container dates, charge start dates, releases, KPA status, containers ready for loading, open issues, missing documents and what changed since the last report. It goes to each client's report addresses (Clients screen).</p>
+                <p class="mt-1 text-sm text-fg-muted">BLs with the daily report switched on (it's off by default; turn it on from the BL's header) get one email a day with ETA/ATA, container dates, charge start dates, releases, KPA status, containers ready for loading, open issues, missing documents and what changed since the last report. It goes to each client's report addresses (Clients screen).</p>
             </div>
             <fieldset :disabled="!canEdit" class="space-y-5">
                 <label class="flex items-center justify-between gap-4 rounded-xl border border-line p-4 text-sm">
-                    <span><span class="block font-semibold text-fg">Send daily reports</span><span class="text-fg-muted">Staff can still send one by hand from a BL when this is off.</span></span>
+                    <span><span class="block font-semibold text-fg">Daily sending</span><span class="text-fg-muted">Master switch for every BL. Off pauses all daily emails; staff can still send one by hand from a BL.</span></span>
                     <input v-model="form.enabled" type="checkbox" class="size-5 accent-[var(--color-primary)]">
                 </label>
                 <label class="block text-sm">

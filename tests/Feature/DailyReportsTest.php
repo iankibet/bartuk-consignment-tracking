@@ -85,10 +85,11 @@ class DailyReportsTest extends TestCase
 
     public function test_the_daily_run_sends_each_open_bl_once_and_logs_skips(): void
     {
-        $bl = $this->bl();
-        $closed = $this->bl(['bl_number' => 'CLOSED1']);
+        $bl = $this->bl(['daily_report_enabled' => true]);
+        $closed = $this->bl(['bl_number' => 'CLOSED1', 'daily_report_enabled' => true]);
         $closed->changeStatus(BlStatus::Closed, now());
-        $noEmail = Bl::factory()->create(['client_id' => Client::factory()->create(['report_emails' => [], 'email' => null])->id]);
+        $noEmail = Bl::factory()->create(['daily_report_enabled' => true, 'client_id' => Client::factory()->create(['report_emails' => [], 'email' => null])->id]);
+        $switchedOff = $this->bl(['bl_number' => 'OFF1']); // off by default
         Setting::put('daily_report.bcc', 'ops@agency.test');
 
         $this->artisan('cts:daily-reports')->assertSuccessful();
@@ -97,6 +98,7 @@ class DailyReportsTest extends TestCase
         $this->assertSame('sent', DailyReport::query()->where('bl_id', $bl->id)->value('status'));
         $this->assertSame('skipped', DailyReport::query()->where('bl_id', $noEmail->id)->value('status'));
         $this->assertFalse(DailyReport::query()->where('bl_id', $closed->id)->exists());
+        $this->assertFalse(DailyReport::query()->where('bl_id', $switchedOff->id)->exists());
 
         // running again the same day sends nothing new
         $this->artisan('cts:daily-reports')->assertSuccessful();
@@ -139,6 +141,21 @@ class DailyReportsTest extends TestCase
         $this->stream('show', [$id], $other)->assertNotFound();
     }
 
+    public function test_staff_switch_a_bls_report_on_and_off(): void
+    {
+        $bl = $this->bl();
+        $this->assertFalse($bl->daily_report_enabled);
+        $staff = User::factory()->create(['role' => User::ROLE_STAFF])->createToken('t')->plainTextToken;
+
+        $this->stream('summary', [$bl->id], $staff)->assertOk()->assertJsonPath('enabled', false)->assertJsonPath('recipients', ['imports@steel.test']);
+        $this->stream('setEnabled', [$bl->id], $staff, ['enabled' => true])->assertOk()->assertJsonPath('enabled', true);
+        $this->assertTrue($bl->fresh()->daily_report_enabled);
+
+        $client = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => $bl->client_id])->createToken('t')->plainTextToken;
+        $this->stream('summary', [$bl->id], $client)->assertOk()->assertJsonPath('enabled', true);
+        $this->stream('setEnabled', [$bl->id], $client, ['enabled' => false])->assertForbidden();
+    }
+
     /** @param  array<string, mixed>  $attributes */
     private function bl(array $attributes = []): Bl
     {
@@ -150,11 +167,14 @@ class DailyReportsTest extends TestCase
         return $bl->fresh();
     }
 
-    /** @param  array<int, mixed>  $params */
-    private function stream(string $action, array $params, string $token): TestResponse
+    /**
+     * @param  array<int, mixed>  $params
+     * @param  array<string, mixed>  $data
+     */
+    private function stream(string $action, array $params, string $token, array $data = []): TestResponse
     {
         Auth::forgetGuards();
 
-        return $this->postJson('/api/streamline', ['stream' => 'ops/daily-reports', 'action' => $action, 'params' => $params], ['Authorization' => 'Bearer '.$token]);
+        return $this->postJson('/api/streamline', ['stream' => 'ops/daily-reports', 'action' => $action, 'params' => $params, ...$data], ['Authorization' => 'Bearer '.$token]);
     }
 }

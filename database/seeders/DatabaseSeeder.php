@@ -123,6 +123,8 @@ class DatabaseSeeder extends Seeder
         $this->seedCategories();
         $this->seedClearance($staff);
         $this->seedClearedBl($staff);
+        // the daily report is off by default; on for one demo BL
+        Bl::query()->where('bl_number', 'MEDUKE5390044')->update(['daily_report_enabled' => true]);
 
         // model events are off while seeding, so work out charge start dates here
         ChargeClock::forget();

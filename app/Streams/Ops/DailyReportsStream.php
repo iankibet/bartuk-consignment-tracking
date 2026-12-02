@@ -5,11 +5,13 @@ namespace App\Streams\Ops;
 use App\Mail\DailyStatusReport;
 use App\Models\Bl;
 use App\Models\DailyReport;
+use App\Models\Setting;
 use App\Services\DailyReports;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
 use Iankibet\Streamline\Stream;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * Daily status reports on a BL: past reports (clients see their own),
@@ -30,6 +32,39 @@ class DailyReportsStream extends Stream
         }
 
         return $query->tableResponse(['daily_reports.report_date']);
+    }
+
+    /**
+     * The BL's report setting at a glance: on/off, recipients, last sent.
+     *
+     * @return array<string, mixed>
+     */
+    #[Permission('daily_reports.view')]
+    public function summary(?int $blId = null): array
+    {
+        $bl = $this->bl($blId);
+        $last = DailyReport::query()->where('bl_id', $bl->id)->where('status', 'sent')->latest('sent_at')->first(['sent_at']);
+
+        return [
+            'status' => 'success',
+            'enabled' => $bl->daily_report_enabled,
+            'recipients' => DailyReports::recipients($bl),
+            'last_sent_at' => $last?->sent_at,
+            'schedule_on' => (bool) Setting::get('daily_report.enabled', true),
+            'send_time' => Setting::get('daily_report.send_time', '07:00'),
+        ];
+    }
+
+    /** @return array{status: string, enabled: bool, message: string} */
+    #[Permission('daily_reports.send')]
+    public function setEnabled(?int $blId = null): array
+    {
+        $bl = $this->bl($blId);
+        $enabled = (bool) Validator::validate(request()->all(), ['enabled' => ['required', 'boolean']])['enabled'];
+        $bl->forceFill(['daily_report_enabled' => $enabled])->save();
+        ShRepository::storeLog('daily_report_toggled', 'Daily report '.($enabled ? 'on' : 'off')." for BL {$bl->bl_number}", $bl);
+
+        return ['status' => 'success', 'enabled' => $enabled, 'message' => $enabled ? 'Daily report switched on' : 'Daily report switched off'];
     }
 
     /** @return array{status: string, html: string, report: DailyReport} */

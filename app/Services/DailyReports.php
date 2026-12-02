@@ -25,10 +25,11 @@ use Throwable;
  */
 class DailyReports
 {
-    /** Open BLs of active clients: the ones that get a daily report. */
+    /** Open BLs of active clients with the daily report switched on. */
     public static function openBls(): Builder
     {
         return Bl::query()
+            ->where('daily_report_enabled', true)
             ->where('status', '!=', 'closed')
             ->whereHas('client', fn ($q) => $q->where('is_active', true));
     }

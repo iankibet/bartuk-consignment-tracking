@@ -1,10 +1,36 @@
 {
     "main": "ops/daily-reports",
-    "roles": ["admin", "staff", "client"],
+    "roles": [
+        "admin",
+        "staff",
+        "client"
+    ],
     "label": "Daily reports",
     "description": "The daily status email per BL. Client logins see the reports sent for their own BLs.",
     "children": {
-        "view": { "main": "list", "roles": ["admin", "staff", "client"], "urls": ["show"] },
-        "send": { "main": "send-now", "roles": ["admin", "staff"], "description": "Preview and send a report now", "urls": ["preview"] }
+        "view": {
+            "main": "list",
+            "roles": [
+                "admin",
+                "staff",
+                "client"
+            ],
+            "urls": [
+                "show",
+                "summary"
+            ]
+        },
+        "send": {
+            "main": "send-now",
+            "roles": [
+                "admin",
+                "staff"
+            ],
+            "description": "Switch a BL's report on or off, preview it and send it now",
+            "urls": [
+                "preview",
+                "set-enabled"
+            ]
+        }
     }
 }

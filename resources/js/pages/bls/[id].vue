@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useBreadcrumbLabel } from '@/lib/pageMeta';
 import BlClearance from './components/BlClearance.vue';
 import BlContainers from './components/BlContainers.vue';
-import BlDailyReports from './components/BlDailyReports.vue';
+import BlDailyReport from './components/BlDailyReport.vue';
 import BlDocuments from './components/BlDocuments.vue';
 import { statusTone, useBlFormOptions } from './components/blForm';
 import { withData } from '@/lib/formDefaults';
@@ -124,12 +124,13 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                 <div>
                     <p class="text-sm font-semibold uppercase tracking-[0.15em] text-fg-subtle">Bill of lading</p>
                     <h1 class="mt-1 text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{{ bl.bl_number }}</h1>
-                    <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+                    <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
                         <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="statusTone(bl.status)">{{ bl.status_label }}</span>
                         <span>{{ bl.client?.name }}</span>
                         <span aria-hidden="true">·</span>
                         <span>{{ bl.clearance_route_label }}</span>
-                    </p>
+                        <BlDailyReport :bl="bl" />
+                    </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <ShDialogForm
@@ -199,8 +200,6 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
             <BlClearance :bl="bl" @changed="fetchBl" />
 
             <BlDocuments :bl="bl" @changed="fetchBl" />
-
-            <BlDailyReports :bl="bl" />
 
             <div class="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]">
                 <!-- details -->

@@ -198,6 +198,7 @@ class Bl extends Model
             'remarshalling_free_days' => 'integer',
             'storage_free_days' => 'integer',
             'last_synced_at' => 'datetime',
+            'daily_report_enabled' => 'boolean',
         ];
     }
 }

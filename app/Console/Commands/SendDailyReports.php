@@ -8,14 +8,14 @@ use App\Services\DailyReports;
 use Illuminate\Console\Command;
 
 /**
- * Send today's status report for every open BL (scheduled daily; see
- * routes/console.php). A BL already sent today is skipped.
+ * Send today's status report for every open BL that has it switched on
+ * (scheduled daily; see routes/console.php). A BL already sent today is skipped.
  */
 class SendDailyReports extends Command
 {
     protected $signature = 'cts:daily-reports {--bl= : Only this BL number} {--force : Send even if switched off in settings}';
 
-    protected $description = 'Email the daily consignment status report for each open BL';
+    protected $description = 'Email the daily status report for each open BL that has it switched on';
 
     public function handle(): int
     {
