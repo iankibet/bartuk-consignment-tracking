@@ -17,8 +17,9 @@ use Illuminate\Support\Facades\DB;
  *   - its BL is released by all required authorities,
  *   - its BL's KPA charges are paid and it has no unpaid KPA charge of its own,
  *   - there is no open hold on it or on its BL.
- * Within each BL, loadable containers queue by arrival (ICD/CFS arrival, or
- * discharge for direct clearance), then by id.
+ * Within each BL, loadable containers are numbered by arrival (ICD/CFS
+ * arrival, or discharge for direct clearance). The order is guidance for
+ * staff and the daily report; it isn't enforced.
  */
 class LoadingQueue
 {
@@ -80,32 +81,6 @@ class LoadingQueue
             DB::raw(self::openHoldCountSql().' as open_holds'),
             DB::raw(self::unpaidKpaCountSql().' as unpaid_container_kpa'),
         ];
-    }
-
-    /**
-     * Containers of the given ids that would load ahead of an earlier
-     * loadable container of the same BL (FIFO skipped).
-     *
-     * @param  array<int, int>  $ids
-     * @return array<int, string> container numbers jumped over
-     */
-    public static function skippedBy(array $ids, ?User $user): array
-    {
-        $selected = Container::query()->whereIn('id', $ids)->get(['id', 'bl_id', 'arrived_icd_at', 'discharged_at']);
-        $skipped = [];
-        foreach ($selected->groupBy('bl_id') as $blId => $boxes) {
-            $latest = $boxes->map(fn ($c) => ($c->arrived_icd_at ?? $c->discharged_at)?->toDateString())->filter()->max();
-            if (! $latest) {
-                continue;
-            }
-            $skipped = [...$skipped, ...self::loadable($user)
-                ->where('containers.bl_id', $blId)
-                ->whereNotIn('containers.id', $ids)
-                ->whereRaw(self::ARRIVAL.' < ?', [$latest])
-                ->pluck('containers.container_number')->all()];
-        }
-
-        return $skipped;
     }
 
     private static function unpaidKpaOnContainer(): \Closure

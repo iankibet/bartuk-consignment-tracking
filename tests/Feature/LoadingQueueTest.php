@@ -92,7 +92,7 @@ class LoadingQueueTest extends TestCase
         $this->assertSame('2026-11-27', $rows[0]['arrived_on']);
     }
 
-    public function test_mark_ready_then_loaded_with_a_fifo_check(): void
+    public function test_mark_ready_then_loaded_in_any_order(): void
     {
         $bl = $this->clearedBl();
         $first = $this->atIcd($bl, '2026-11-26');
@@ -106,18 +106,14 @@ class LoadingQueueTest extends TestCase
         // not cleared: refused
         $this->stream('mark', ['ids' => [$waitingBox->id], 'status' => 'ready_to_load'])->assertStatus(422);
 
-        // loading #2 before #1 asks first
-        $this->stream('mark', ['ids' => [$second->id], 'status' => 'loaded'])
-            ->assertStatus(409)->assertJsonPath('status', 'confirm')->assertJsonPath('skipped.0', $first->container_number);
-        $this->assertSame(ContainerStatus::ReadyToLoad, $second->fresh()->status);
-
-        $this->stream('mark', ['ids' => [$second->id], 'status' => 'loaded', 'confirm_skip' => true, 'occurred_at' => '2026-12-01 08:00'])->assertOk();
+        // the order is guidance: #2 can load before #1, without a prompt or note
+        $this->stream('mark', ['ids' => [$second->id], 'status' => 'loaded', 'occurred_at' => '2026-12-01 08:00'])->assertOk();
         $second->refresh();
         $this->assertSame(ContainerStatus::Loaded, $second->status);
         $this->assertSame('2026-12-01', $second->loaded_at->toDateString());
-        $this->assertStringContainsString('out of FIFO order', $second->statusEvents()->where('to_value', 'loaded')->firstOrFail()->remarks);
+        $this->assertNull($second->statusEvents()->where('to_value', 'loaded')->firstOrFail()->remarks);
 
-        // in order: no question; loaded boxes leave the queue
+        // loaded boxes leave the queue
         $this->stream('mark', ['ids' => [$first->id], 'status' => 'loaded'])->assertOk();
         $this->assertSame([], $this->stream('queue')->json('data.data'));
     }

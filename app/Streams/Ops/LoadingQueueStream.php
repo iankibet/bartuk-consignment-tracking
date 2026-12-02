@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 /**
- * The FIFO loading queue (per BL) and the containers still waiting for
- * clearance. Marking ready / loaded goes through here so FIFO is checked.
+ * The loading queue (cleared containers, numbered by arrival per BL) and the
+ * containers still waiting for clearance. Marking ready / loaded goes through
+ * here so only cleared containers qualify; the order is not enforced.
  */
 #[Permission('loading_queue')]
 class LoadingQueueStream extends Stream
@@ -53,9 +54,8 @@ class LoadingQueueStream extends Stream
     }
 
     /**
-     * Mark containers ready for loading or loaded. Only containers in the
-     * queue qualify; loading ahead of an earlier container of the same BL
-     * needs confirm_skip (the UI asks first).
+     * Mark containers ready for loading or loaded, in any order. Only
+     * cleared containers qualify.
      *
      * @return array{status: string, updated: int, message: string}
      */
@@ -68,7 +68,6 @@ class LoadingQueueStream extends Stream
             'status' => ['required', Rule::in([ContainerStatus::ReadyToLoad->value, ContainerStatus::Loaded->value])],
             'occurred_at' => ['nullable', 'date', 'before_or_equal:now'],
             'remarks' => ['nullable', 'string', 'max:2000'],
-            'confirm_skip' => ['boolean'],
         ], ['occurred_at.before_or_equal' => 'This can\'t be in the future.']);
 
         $user = auth()->user();
@@ -80,19 +79,8 @@ class LoadingQueueStream extends Stream
         }
 
         $to = ContainerStatus::from($data['status']);
-        if ($to === ContainerStatus::Loaded && empty($data['confirm_skip']) && ($skipped = LoadingQueue::skippedBy($ids, $user))) {
-            return response()->json([
-                'status' => 'confirm',
-                'skipped' => $skipped,
-                'message' => 'These arrived earlier and are still waiting: '.implode(', ', $skipped).'. Load out of order?',
-            ], 409)->throwResponse();
-        }
-
         $occurredAt = Carbon::parse($data['occurred_at'] ?? now());
         $remarks = $data['remarks'] ?? null;
-        if (! empty($data['confirm_skip']) && $to === ContainerStatus::Loaded) {
-            $remarks = trim('Loaded out of FIFO order. '.($remarks ?? ''));
-        }
 
         $containers = Container::query()->with('bl')->whereIn('id', $ids)->get();
         DB::transaction(function () use ($containers, $to, $occurredAt, $user, $remarks): void {

@@ -1,13 +1,13 @@
 <script setup>
-import { shApis, shRepo, useUserStore } from '@iankibetsh/sh-core';
-import { ShDialog, ShDialogForm, ShTable, ShTabs } from '@iankibetsh/sh-tailwind';
-import { Clock, PackageCheck, TriangleAlert, Truck } from '@lucide/vue';
+import { shApis, useUserStore } from '@iankibetsh/sh-core';
+import { ShDialogForm, ShTable, ShTabs } from '@iankibetsh/sh-tailwind';
+import { Clock, PackageCheck } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 
 definePage({
     meta: {
         title: 'Loading queue',
-        description: 'Containers cleared for loading, first in first out within each BL, and those still waiting for clearance.',
+        description: 'Containers cleared for loading, in arrival order within each BL, and those still waiting for clearance.',
     },
 });
 
@@ -77,32 +77,7 @@ const markTitle = computed(() => {
     const n = marking.value.rows.length;
     return `${marking.value.status === 'loaded' ? 'Mark loaded' : 'Mark ready for loading'}: ${n} container${n > 1 ? 's' : ''}`;
 });
-const lastPayload = ref(null);
-const markPayload = (data) => {
-    lastPayload.value = { ...data, ids: marking.value.rows.map((r) => r.id), status: marking.value.status };
-    return lastPayload.value;
-};
-
-// loading ahead of an earlier container asks first (server answers 409)
-const skipPrompt = ref(null);
-const skipOpen = computed({ get: () => skipPrompt.value !== null, set: (o) => { if (!o) skipPrompt.value = null; } });
-const markFailed = (reason) => {
-    if (reason?.response?.status === 409) {
-        skipPrompt.value = { message: reason.response.data.message, payload: lastPayload.value };
-        marking.value = null;
-    }
-};
-const confirmSkip = async () => {
-    try {
-        const { data } = await shApis.doPost('ops/loading-queue:mark', { ...skipPrompt.value.payload, confirm_skip: true });
-        shRepo.showToast(data.message, 'success');
-        reloadAll();
-    } catch (reason) {
-        shRepo.showToast(reason.response?.data?.message ?? 'Could not update', 'error');
-    } finally {
-        skipPrompt.value = null;
-    }
-};
+const markPayload = (data) => ({ ...data, ids: marking.value.rows.map((r) => r.id), status: marking.value.status });
 
 const multiActions = [
     { label: 'Mark ready', handler: (rows) => { marking.value = { status: 'ready_to_load', rows }; }, permission: 'loading_queue.update' },
@@ -135,7 +110,7 @@ const rowActions = [
                 <template #tab-queue>
                     <div class="mt-4 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-3">
-                            <p class="text-sm text-fg-muted">Released, KPA paid and free of holds. Load in order of <strong>#</strong> within each BL.<template v-if="canMark"> Tick containers to mark them.</template></p>
+                            <p class="text-sm text-fg-muted">Released, KPA paid and free of holds. <strong>#</strong> is the arrival order within each BL, as a guide; load in any order.<template v-if="canMark"> Tick containers to mark them.</template></p>
                             <label class="flex items-center gap-2 text-sm text-fg-muted"><input v-model="readyOnly" type="checkbox" class="accent-[var(--color-primary)]"> Marked ready only</label>
                         </div>
                         <ShTable ref="queueTable" endpoint="ops/loading-queue:queue" :params="queueParams" :columns="queueColumns" :actions="rowActions" :multi-actions="multiActions"
@@ -196,20 +171,7 @@ const rowActions = [
         </div>
 
         <ShDialogForm v-model:open="markOpen" :title="markTitle" action="ops/loading-queue:mark" :fields="markFields" :pre-submit="markPayload"
-            :submit-label="marking?.status === 'loaded' ? 'Mark loaded' : 'Mark ready'" @success="reloadAll" @error="markFailed" />
+            :submit-label="marking?.status === 'loaded' ? 'Mark loaded' : 'Mark ready'" @success="reloadAll" />
 
-        <ShDialog v-model:open="skipOpen" title="Load out of order?" size="sm">
-            <div class="flex gap-3">
-                <TriangleAlert :size="22" class="shrink-0 text-amber-600 dark:text-amber-400" />
-                <p class="text-sm text-fg">{{ skipPrompt?.message }}</p>
-            </div>
-            <p class="mt-3 text-sm text-fg-muted">If you go ahead, the history notes it was loaded out of FIFO order.</p>
-            <template #footer="{ close }">
-                <div class="flex justify-end gap-2">
-                    <button type="button" class="rounded-xl border border-line px-4 py-2 text-sm font-semibold text-fg-muted hover:text-fg" @click="close">Cancel</button>
-                    <button type="button" class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover" @click="confirmSkip"><Truck :size="16" /> Load anyway</button>
-                </div>
-            </template>
-        </ShDialog>
     </section>
 </template>
