@@ -18,6 +18,7 @@ use Iankibet\Streamline\Stream;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -60,6 +61,13 @@ class BlsStream extends Stream
     {
         $bl = $this->visible()
             ->with(['client:id,name', 'category:id,name', 'shippingLine:id,name', 'voyage', 'statusEvents.recorder:id,name'])
+            ->when(Gate::allows('containers.list'), fn (Builder $query) => $query->withCount('containers'))
+            ->when(Gate::allows('clearance.view'), fn (Builder $query) => $query->withCount([
+                'issues as open_holds_count' => fn (Builder $issues) => $issues->where('status', 'open')->where('kind', 'hold'),
+            ]))
+            ->when(Gate::allows('documents.view'), fn (Builder $query) => $query->withCount([
+                'documentRequests as open_document_requests_count' => fn (Builder $requests) => $requests->where('status', 'open'),
+            ]))
             ->findOrFail($id ?? request()->integer('id'));
 
         return ['status' => 'success', 'bl' => $bl, 'statuses' => BlStatus::options()];
@@ -78,8 +86,13 @@ class BlsStream extends Stream
             'clients' => Client::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'categories' => BlCategory::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'shipping_lines' => ShippingLine::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'default_free_days']),
-            'voyages' => Voyage::query()->latest('eta')->limit(200)->get(['id', 'vessel_name', 'voyage_number', 'eta'])
-                ->map(fn (Voyage $v) => ['id' => $v->id, 'name' => $v->label().($v->eta ? ' · ETA '.$v->eta->format('j M Y') : '')]),
+            'voyages' => Voyage::query()->with('shippingLine:id,name,default_free_days')->latest('eta')->limit(200)
+                ->get(['id', 'shipping_line_id', 'vessel_name', 'voyage_number', 'eta'])
+                ->map(fn (Voyage $v) => [
+                    'id' => $v->id,
+                    'name' => $v->label().($v->eta ? ' · ETA '.$v->eta->format('j M Y') : ''),
+                    'shipping_line' => $v->shippingLine,
+                ]),
             'routes' => ClearanceRoute::options(),
             'statuses' => BlStatus::options(),
         ];

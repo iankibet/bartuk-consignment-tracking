@@ -10,6 +10,7 @@ import RowActions from '@/components/RowActions.vue';
 const props = defineProps({
     bl: { type: Object, required: true },
 });
+const emit = defineEmits(['changed']);
 
 const userStore = useUserStore();
 const can = (slug) => userStore.isAllowedTo(slug);
@@ -23,6 +24,7 @@ const statusLabel = (value) => options.value.all_statuses.find((s) => s.value ==
 
 const table = ref(null);
 const reload = () => table.value?.reload();
+const changed = () => { reload(); emit('changed'); };
 const params = computed(() => ({ bl_id: props.bl.id }));
 
 const fmt = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—');
@@ -150,8 +152,8 @@ const multiActions = [
                 :fields="addFields"
                 :pre-submit="(data) => ({ ...data, bl_id: bl.id })"
                 submit-label="Add containers"
-                btn-class="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-fg-muted hover:text-fg"
-                @success="reload"
+                btn-class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition hover:bg-primary-hover"
+                @success="changed"
             >
                 <template #trigger><Plus :size="17" /> Add containers</template>
             </ShDialogForm>
@@ -172,7 +174,7 @@ const multiActions = [
                 empty-message="No containers on this BL yet."
                 :cache="false"
             >
-<template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>
+                <template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="changed" /></template>
                 <template #cell-container_number="{ row }"><span class="font-mono font-semibold text-fg">{{ row.container_number }}</span></template>
                 <template #cell-status="{ row }">
                     <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" :class="tone(row.status)">{{ row.status_label }}</span>

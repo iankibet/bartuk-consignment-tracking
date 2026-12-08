@@ -26,7 +26,7 @@ export function useBlFormOptions() {
         { name: 'bl_category_id', type: 'select', label: 'Category', placeholder: 'Select category', options: options.value.categories, helper: 'Its preset charges are offered when adding charges to this BL.' },
         { name: 'allocated_at', type: 'date', label: 'Allocated on', helper: 'When the client handed this BL to us.' },
         { name: 'mode', type: 'select', label: 'Mode', required: true, value: 'sea', options: [{ value: 'sea', label: 'Sea' }, { value: 'air', label: 'Air' }] },
-        { name: 'clearance_route', type: 'select', label: 'Clearance route', required: true, value: 'icd', options: options.value.routes },
+        { name: 'clearance_route', type: 'select', label: 'Clearance route', required: true, placeholder: 'Select clearance route', options: options.value.routes },
         { name: 'cfs_name', label: 'CFS name', helper: 'Only for the CFS route.' },
         { name: 'shipping_line_id', type: 'select', label: 'Shipping line', placeholder: 'Select shipping line', options: options.value.shipping_lines },
         { name: 'voyage_id', type: 'select', label: 'Vessel / voyage', placeholder: 'Select voyage', options: options.value.voyages, helper: 'ETA and ATA come from the voyage. Add new vessels under Voyages.' },

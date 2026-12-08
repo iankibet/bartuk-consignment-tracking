@@ -2,7 +2,7 @@
 import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { CircleAlert, CircleCheck, Clock, ListChecks, Pencil, Plus } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { withData } from '@/lib/formDefaults';
 import RowActions from '@/components/RowActions.vue';
 
@@ -20,6 +20,7 @@ const load = async () => {
     summary.value = data;
 };
 const changed = () => { load(); emit('changed'); };
+watch([() => props.bl.bl_category_id, () => props.bl.containers_count], load);
 
 const fmt = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const money = (amount, currency) => `${currency} ${Number(amount).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -173,6 +174,8 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
             </div>
         </div>
 
+        <slot />
+
         <!-- authority releases -->
         <div class="rounded-[1.5rem] border border-line bg-surface p-6">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -235,7 +238,7 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
             </div>
             <div class="mt-4">
                 <ShTable ref="chargesTable" endpoint="ops/clearance:charges" @loaded="load" :params="chargeParams" :columns="chargeColumns" :searchable="false" sort-by="bl_charges.created_at" sort-method="asc" empty-message="No charges recorded yet." :cache="false">
-<template #actions="{ row }"><RowActions :row="row" :actions="chargeActions" :reload="() => chargesTable?.reload()" /></template>
+                    <template #actions="{ row }"><RowActions :row="row" :actions="chargeActions" :reload="chargeSaved" /></template>
                     <template #cell-authority="{ row }">{{ payeeLabel(row.authority) }}</template>
                     <template #cell-container_number="{ row }"><span :class="row.container_number ? 'font-mono' : 'text-fg-subtle'">{{ row.container_number ?? 'Whole BL' }}</span></template>
                     <template #cell-amount="{ row }"><span class="whitespace-nowrap">{{ money(row.amount, row.currency) }}</span></template>
@@ -270,7 +273,7 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
             </div>
             <div class="mt-4">
                 <ShTable ref="issuesTable" endpoint="ops/clearance:issues" @loaded="load" :params="issueParams" :columns="issueColumns" :searchable="false" sort-by="issues.raised_at" sort-method="desc" :empty-message="showResolved ? 'No issues on this BL.' : 'No open issues.'" :cache="false">
-<template #actions="{ row }"><RowActions :row="row" :actions="issueActions" :reload="() => issuesTable?.reload()" /></template>
+                    <template #actions="{ row }"><RowActions :row="row" :actions="issueActions" :reload="issueSaved" /></template>
                     <template #cell-kind="{ row }">
                         <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.kind === 'hold' ? 'bg-red-500/10 text-red-700 dark:text-red-300' : 'bg-muted text-fg-muted'">{{ kindLabel(row.kind) }}</span>
                     </template>

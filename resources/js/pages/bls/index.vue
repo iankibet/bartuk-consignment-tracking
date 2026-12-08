@@ -1,20 +1,19 @@
 <script setup>
 import { useUserStore } from '@iankibetsh/sh-core';
-import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
-import { Plus } from '@lucide/vue';
+import { ShTable } from '@iankibetsh/sh-tailwind';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isClientUser } from '@/lib/app';
 import { statusTone, useBlFormOptions } from './components/blForm';
-import { withData } from '@/lib/formDefaults';
 import RowActions from '@/components/RowActions.vue';
+import NewBlForm from './components/NewBlForm.vue';
 
 definePage({ meta: { title: 'Bills of lading' } });
 
 const userStore = useUserStore();
 const router = useRouter();
 const isClient = computed(() => isClientUser(userStore.user));
-const { options, load, fields, onFieldChanged, draft, resetDraft } = useBlFormOptions();
+const { options, load, fields } = useBlFormOptions();
 onMounted(load);
 
 const route = useRoute();
@@ -48,22 +47,12 @@ const actions = [{ label: 'View', kind: 'view', link: '/bls/{id}' }];
                     <option v-for="s in options.statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
                 </select>
             </label>
-            <ShDialogForm
+            <NewBlForm
                 v-if="userStore.isAllowedTo('bls.create')"
-                title="New BL"
-                action="ops/bls:create"
-                :fields="withData(fields, draft)"
-                :current-data="draft ?? undefined"
-                size="lg"
-                submit-label="Add BL"
-                success-message="BL added"
-                btn-class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition hover:bg-primary-hover"
-                @field-changed="onFieldChanged"
-                @closed="resetDraft"
+                :fields="fields"
+                :options="options"
                 @success="opened"
-            >
-                <template #trigger><Plus :size="18" /> New BL</template>
-            </ShDialogForm>
+            />
         </div>
 
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">

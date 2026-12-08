@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\BlStatus;
 use App\Models\Bl;
 use App\Models\Client;
+use App\Models\Container;
 use App\Models\Core\Department;
 use App\Models\Core\DepartmentPermission;
 use App\Models\ShippingLine;
@@ -21,6 +22,35 @@ use Tests\TestCase;
 class BlsStreamTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_staff_can_create_a_bl_with_only_the_intake_fields(): void
+    {
+        $client = Client::factory()->create();
+
+        $this->stream('ops/bls', 'create', [], $this->staffToken(), [
+            'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'mode' => 'sea', 'clearance_route' => 'icd',
+        ])->assertOk()->assertJsonPath('bl.bl_number', 'INTAKE123');
+
+        $this->assertDatabaseHas('bls', [
+            'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'voyage_id' => null, 'cfs_name' => null,
+        ]);
+    }
+
+    public function test_voyage_choices_include_the_shipping_line_and_its_free_days(): void
+    {
+        $line = ShippingLine::query()->create(['name' => 'MSC', 'default_free_days' => 0, 'is_active' => false]);
+        $voyage = Voyage::query()->create([
+            'shipping_line_id' => $line->id, 'vessel_name' => 'MSC Daniela', 'voyage_number' => 'NX548R', 'eta' => '2026-12-10',
+        ]);
+
+        $this->stream('ops/bls', 'formOptions', [], $this->staffToken())
+            ->assertOk()
+            ->assertJsonPath('shipping_lines', [])
+            ->assertJsonPath('voyages.0.id', $voyage->id)
+            ->assertJsonPath('voyages.0.name', 'MSC Daniela / NX548R · ETA 10 Dec 2026')
+            ->assertJsonPath('voyages.0.shipping_line.id', $line->id)
+            ->assertJsonPath('voyages.0.shipping_line.default_free_days', 0);
+    }
 
     public function test_staff_create_a_bl_with_eta_and_ata_from_its_voyage(): void
     {
@@ -78,6 +108,40 @@ class BlsStreamTest extends TestCase
         ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['bl_number', 'client_id', 'mode', 'cfs_name']);
+    }
+
+    public function test_bl_summary_counts_open_items_only_and_respects_section_permissions(): void
+    {
+        $bl = Bl::factory()->create();
+        Container::factory()->for($bl)->create();
+        $bl->issues()->createMany([
+            ['title' => 'Inspection hold', 'kind' => 'hold', 'status' => 'open', 'raised_at' => now()],
+            ['title' => 'Resolved hold', 'kind' => 'hold', 'status' => 'resolved', 'raised_at' => now()],
+            ['title' => 'Open query', 'kind' => 'query', 'status' => 'open', 'raised_at' => now()],
+        ]);
+        $bl->documentRequests()->createMany([
+            ['type_name' => 'Packing list', 'status' => 'open'],
+            ['type_name' => 'Invoice', 'status' => 'fulfilled'],
+        ]);
+
+        $this->stream('ops/bls', 'get', [$bl->id], $this->staffToken())
+            ->assertOk()
+            ->assertJsonPath('bl.containers_count', 1)
+            ->assertJsonPath('bl.open_holds_count', 1)
+            ->assertJsonPath('bl.open_document_requests_count', 1);
+
+        $department = Department::query()->create(['name' => 'BL viewers']);
+        DepartmentPermission::query()->create([
+            'department_id' => $department->id, 'module' => 'bls',
+            'permissions' => json_encode(['view'], JSON_THROW_ON_ERROR),
+        ]);
+        $admin = User::factory()->create(['role' => 'admin', 'department_id' => $department->id]);
+
+        $this->stream('ops/bls', 'get', [$bl->id], $admin->createToken('t')->plainTextToken)
+            ->assertOk()
+            ->assertJsonMissingPath('bl.containers_count')
+            ->assertJsonMissingPath('bl.open_holds_count')
+            ->assertJsonMissingPath('bl.open_document_requests_count');
     }
 
     public function test_status_moves_through_the_lifecycle_with_history(): void

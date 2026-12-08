@@ -2,7 +2,7 @@
 import { shApis, shRepo, useUserStore } from '@iankibetsh/sh-core';
 import { ShConfirmAction, ShDialogForm } from '@iankibetsh/sh-tailwind';
 import { CircleCheck, CircleDashed, CircleAlert, Download, FileText, Inbox, Send, Trash2, Upload } from '@lucide/vue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 // Documents on one BL: the checklist from its category, uploads, and requests
 // to the client. Client logins upload only against an open request.
@@ -17,7 +17,7 @@ const load = async () => {
     const { data } = await shApis.doPost('ops/documents:summary', { params: [props.bl.id] });
     summary.value = data;
 };
-onMounted(load);
+watch([() => props.bl.bl_category_id, () => props.bl.containers_count], load, { immediate: true });
 const changed = () => { load(); emit('changed'); };
 
 const openRequests = computed(() => summary.value?.requests.filter((r) => r.status === 'open') ?? []);
