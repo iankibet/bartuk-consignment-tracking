@@ -40,6 +40,8 @@ class EventDescriber
             'issue_reopened' => 'Reopened: '.$to,
             'document_uploaded' => "{$event->from_value} received",
             'document_deleted' => "{$event->from_value} removed",
+            'document_receipt_recorded' => "{$event->from_value} received (no file attached)",
+            'document_receipt_removed' => "Receipt removed for {$event->from_value}",
             'document_requested' => "Requested from you: {$to}",
             'document_request_cancelled' => "Request withdrawn: {$to}",
             default => isset(self::DATE_FIELDS[$event->field])

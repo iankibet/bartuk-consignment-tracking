@@ -34,7 +34,7 @@ class Bl extends Model
 
     /** @var array<string, mixed> */
     protected $attributes = [
-        'status' => 'docs_received',
+        'status' => BlStatus::AwaitingDocuments->value,
         'mode' => 'sea',
         'clearance_route' => 'icd',
         'kpa_charges_status' => 'not_assessed',
@@ -99,6 +99,12 @@ class Bl extends Model
     public function issues(): HasMany
     {
         return $this->hasMany(Issue::class);
+    }
+
+    /** @return HasMany<BlNote, $this> */
+    public function internalNotes(): HasMany
+    {
+        return $this->hasMany(BlNote::class);
     }
 
     /**

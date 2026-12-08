@@ -68,7 +68,7 @@ const addFields = computed(() => [
         label: 'Container numbers',
         required: true,
         placeholder: 'CSQU3054383\nMSKU9070323 20GP SEAL778',
-        helper: 'One per line. Optionally add the size and seal after the number. Numbers are checked for typos (ISO check digit).',
+        helper: 'Enter one container number per line. Use four letters (ending in U, J or Z) followed by seven digits. You can add the size and seal after the number.',
     },
     { name: 'size_type', type: 'select', label: 'Size (when not on the line)', placeholder: 'Select size', options: options.value.sizes },
 ]);

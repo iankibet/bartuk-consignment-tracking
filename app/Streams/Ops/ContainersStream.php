@@ -100,8 +100,6 @@ class ContainersStream extends Stream
 
             if (! ContainerNumber::isWellFormed($number)) {
                 $problems[] = "Line {$lineNo}: {$parts[0]} is not a container number (4 letters + 7 digits).";
-            } elseif (! ContainerNumber::isValid($number)) {
-                $problems[] = "Line {$lineNo}: {$number} fails the check digit; check for a typo.";
             } elseif (in_array($number, $existing, true) || isset($rows[$number])) {
                 $problems[] = "Line {$lineNo}: {$number} is already on this BL.";
             } else {
@@ -245,7 +243,6 @@ class ContainersStream extends Stream
     {
         $error = match (true) {
             ! ContainerNumber::isWellFormed($number) => 'Not a container number (4 letters + 7 digits).',
-            ! ContainerNumber::isValid($number) => 'The check digit doesn\'t match; check for a typo.',
             Container::query()->where('bl_id', $container->bl_id)->where('container_number', $number)->whereKeyNot($container->id)->exists() => 'Already on this BL.',
             default => null,
         };

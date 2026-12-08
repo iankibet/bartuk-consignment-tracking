@@ -11,19 +11,21 @@ export const statusTone = (status) => {
 };
 
 // Choices for the BL form, loaded once for users who may create/edit BLs.
-export function useBlFormOptions() {
+export function useBlFormOptions({ editing = false } = {}) {
     const userStore = useUserStore();
     const options = ref({ clients: [], categories: [], shipping_lines: [], voyages: [], routes: [], statuses: [] });
+    const ready = ref(false);
     const load = async () => {
-        if (!userStore.isAllowedTo('bls.create')) return;
-        const { data } = await shApis.doPost('ops/bls:formOptions');
+        if (!userStore.isAllowedTo(editing ? 'bls.update' : 'bls.create')) return;
+        const { data } = await shApis.doPost(editing ? 'ops/bls:editOptions' : 'ops/bls:formOptions');
         options.value = data;
+        ready.value = true;
     };
 
     const fields = computed(() => [
         { name: 'bl_number', label: 'BL / AWB number', required: true, placeholder: 'e.g. MEDUKE123456' },
         { name: 'client_id', type: 'select', label: 'Client', required: true, placeholder: 'Select client', options: options.value.clients },
-        { name: 'bl_category_id', type: 'select', label: 'Category', placeholder: 'Select category', options: options.value.categories, helper: 'Its preset charges are offered when adding charges to this BL.' },
+        { name: 'bl_category_id', type: 'select', label: 'Category', placeholder: 'Select category', options: options.value.categories, helper: 'Sets the document checklist and available preset charges.' },
         { name: 'allocated_at', type: 'date', label: 'Allocated on', helper: 'When the client handed this BL to us.' },
         { name: 'mode', type: 'select', label: 'Mode', required: true, value: 'sea', options: [{ value: 'sea', label: 'Sea' }, { value: 'air', label: 'Air' }] },
         { name: 'clearance_route', type: 'select', label: 'Clearance route', required: true, placeholder: 'Select clearance route', options: options.value.routes },
@@ -45,22 +47,16 @@ export function useBlFormOptions() {
     ]);
 
     // Fill free days from the shipping line's default when they're still empty.
-    // ShForm hands listeners a copy of its values, so the filled-in values go
-    // back through `draft`, which the dialog uses as its current data.
-    const draft = ref(null);
-    const onFieldChanged = (name, value, data) => {
+    const shippingLineDefaults = (name, value, data) => {
         if (name !== 'shipping_line_id') return;
         const line = options.value.shipping_lines.find((l) => l.id === Number(value));
         if (line?.default_free_days == null) return;
         const empty = (v) => v === null || v === undefined || v === '';
         if (!empty(data.remarshalling_free_days) && !empty(data.storage_free_days)) return;
-        draft.value = {
-            ...data,
+        return {
             remarshalling_free_days: empty(data.remarshalling_free_days) ? line.default_free_days : data.remarshalling_free_days,
             storage_free_days: empty(data.storage_free_days) ? line.default_free_days : data.storage_free_days,
         };
     };
-    const resetDraft = () => { draft.value = null; };
-
-    return { options, load, fields, onFieldChanged, draft, resetDraft };
+    return { options, load, fields, ready, shippingLineDefaults };
 }

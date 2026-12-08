@@ -3,14 +3,8 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable, ShTabs } from '@iankibetsh/sh-tailwind';
 import { Clock, PackageCheck } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
-
-definePage({
-    meta: {
-        title: 'Loading queue',
-        description: 'Containers cleared for loading, in arrival order within each BL, and those still waiting for clearance.',
-    },
-});
 
 const userStore = useUserStore();
 const canMark = computed(() => userStore.isAllowedTo('loading_queue.update'));
@@ -93,6 +87,9 @@ const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }
 
 <template>
     <section class="space-y-5">
+        <PageHeading title="Loading queue"
+            description="See which containers are cleared for loading and which are waiting on releases, payments, or holds." />
+
         <div v-if="counts" class="grid gap-3 sm:grid-cols-3">
             <div class="rounded-2xl border border-line bg-surface px-5 py-4">
                 <p class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Cleared for loading</p>

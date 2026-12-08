@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Bl;
 use App\Models\BlCategory;
+use App\Models\Container;
 use App\Models\Core\Department;
 use App\Models\Core\DepartmentPermission;
 use App\Models\Document;
@@ -96,6 +97,81 @@ class DocumentsStreamTest extends TestCase
         $this->assertDatabaseCount('documents', 0);
     }
 
+    public function test_staff_can_record_a_document_without_a_file_and_keep_the_client_request_open(): void
+    {
+        $token = $this->staffToken();
+        $invoice = DocumentType::query()->where('name', 'Commercial invoice')->firstOrFail();
+        $request = $this->bl->documentRequests()->create([
+            'document_type_id' => $invoice->id, 'type_name' => $invoice->name,
+        ]);
+
+        $receiptId = $this->stream('ops/documents', 'upload', [], $token, [
+            'bl_id' => $this->bl->id, 'document_type_id' => $invoice->id, 'notes' => 'Paper copy',
+        ])->assertOk()
+            ->assertJsonPath('document.original_name', null)
+            ->assertJsonPath('document.notes', 'Paper copy')
+            ->json('document.id');
+
+        $this->assertDatabaseHas('documents', ['id' => $receiptId, 'path' => null, 'document_request_id' => null]);
+        $this->assertSame([], Storage::disk('documents')->allFiles());
+        $this->assertSame('open', $request->fresh()->status);
+        $this->assertSame('document_receipt_recorded', $this->bl->statusEvents()->firstOrFail()->field);
+        $this->stream('ops/documents', 'summary', [$this->bl->id], $token)->assertOk()
+            ->assertJsonPath('required_present', 1)
+            ->assertJsonPath('missing', ['Bill of lading'])
+            ->assertJsonPath('checklist.1.documents.0.id', $receiptId);
+        $this->stream('ops/documents', 'download', [$receiptId], $token)->assertNotFound();
+
+        $this->stream('ops/documents', 'destroy', [], $token, ['id' => $receiptId])->assertOk();
+        $this->assertDatabaseMissing('documents', ['id' => $receiptId]);
+        $this->assertSame('document_receipt_removed', $this->bl->statusEvents()->firstOrFail()->field);
+    }
+
+    public function test_staff_can_request_attach_or_mark_missing_documents_from_the_bl(): void
+    {
+        $token = $this->staffToken();
+        $clientToken = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => $this->bl->client_id])
+            ->createToken('t')->plainTextToken;
+        $invoice = DocumentType::query()->where('name', 'Commercial invoice')->firstOrFail();
+        $bill = DocumentType::query()->where('name', 'Bill of lading')->firstOrFail();
+        $mark = ['bl_id' => $this->bl->id, 'document_type_id' => $invoice->id];
+        $attach = ['bl_id' => $this->bl->id, 'document_type_id' => $bill->id];
+        $this->stream('ops/documents', 'markProvided', [], $clientToken, $mark)->assertForbidden();
+        $this->stream('ops/documents', 'attach', [], $clientToken, $attach)->assertForbidden();
+        $requestId = $this->stream('ops/documents', 'requestDocument', [], $token, $mark)
+            ->assertOk()
+            ->assertJsonPath('request.document_type_id', $invoice->id)
+            ->assertJsonPath('request.type_name', 'Commercial invoice')
+            ->json('request.id');
+        $this->stream('ops/documents', 'summary', [$this->bl->id], $token)
+            ->assertOk()->assertJsonPath('checklist.1.open_request.id', $requestId);
+
+        $otherContainer = Container::factory()->create();
+        $this->stream('ops/documents', 'markProvided', [], $token, [...$mark, 'container_id' => $otherContainer->id])
+            ->assertUnprocessable()->assertJsonValidationErrors(['container_id']);
+
+        $container = Container::factory()->for($this->bl)->create();
+        $receipt = [...$mark, 'container_id' => $container->id, 'notes' => 'Paper copy at the gate'];
+        $this->stream('ops/documents', 'markProvided', [], $token, $receipt)->assertOk();
+        $this->stream('ops/documents', 'markProvided', [], $token, $receipt)->assertOk();
+        $this->assertSame(1, $this->bl->documents()->where('document_type_id', $invoice->id)->count());
+        $this->assertDatabaseHas('document_requests', ['id' => $requestId, 'status' => 'open']);
+
+        $this->stream('ops/documents', 'attach', [], $token, $attach)
+            ->assertUnprocessable()->assertJsonValidationErrors(['file']);
+        $this->stream('ops/documents', 'attach', [], $token, [
+            ...$attach, 'file' => UploadedFile::fake()->create('bl.pdf', 10, 'application/pdf'),
+        ])->assertOk()->assertJsonPath('document.original_name', 'bl.pdf');
+
+        $this->stream('ops/documents', 'summary', [$this->bl->id], $token)
+            ->assertOk()
+            ->assertJsonPath('required_present', 2)
+            ->assertJsonPath('missing', [])
+            ->assertJsonPath('checklist.1.documents.0.original_name', null)
+            ->assertJsonPath('checklist.1.documents.0.container.container_number', $container->container_number)
+            ->assertJsonPath('checklist.1.documents.0.notes', 'Paper copy at the gate');
+    }
+
     public function test_clients_upload_only_against_an_open_request(): void
     {
         $client = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => $this->bl->client_id]);
@@ -106,6 +182,7 @@ class DocumentsStreamTest extends TestCase
 
         // no request: no way in
         $this->stream('ops/documents', 'upload', [], $clientToken, ['bl_id' => $this->bl->id, 'type_name' => 'X', 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf')])->assertForbidden();
+        $this->stream('ops/documents', 'upload', [], $clientToken, ['bl_id' => $this->bl->id, 'type_name' => 'X'])->assertForbidden();
 
         $requestId = $this->stream('ops/documents', 'requestDocument', [], $staffToken, [
             'bl_id' => $this->bl->id, 'document_type_id' => $invoice->id, 'message' => 'Signed copy please',
@@ -114,6 +191,10 @@ class DocumentsStreamTest extends TestCase
 
         // asking twice for the same document is refused
         $this->stream('ops/documents', 'requestDocument', [], $staffToken, ['bl_id' => $this->bl->id, 'document_type_id' => $invoice->id])->assertStatus(422);
+
+        $this->stream('ops/documents', 'respond', [], $clientToken, ['document_request_id' => $requestId])
+            ->assertUnprocessable()->assertJsonValidationErrors(['file']);
+        $this->assertDatabaseHas('document_requests', ['id' => $requestId, 'status' => 'open']);
 
         $this->stream('ops/documents', 'respond', [], $clientToken, [
             'document_request_id' => $requestId, 'file' => UploadedFile::fake()->create('invoice-signed.pdf', 80, 'application/pdf'),

@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isClientUser } from '@/lib/app';
 import { statusTone, useBlFormOptions } from './components/blForm';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
 import NewBlForm from './components/NewBlForm.vue';
 
@@ -37,8 +38,11 @@ const actions = [{ label: 'View', kind: 'view', link: '/bls/{id}' }];
 </script>
 
 <template>
-    <section>
-        <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <section class="space-y-5">
+        <PageHeading :title="isClient ? 'Consignments' : 'Bills of lading'"
+            :description="isClient
+                ? 'Track your shipments and see their arrival dates, containers, and clearance progress.'
+                : 'Find or add a bill of lading, then track its shipment, containers, documents, and clearance progress.'">
             <label class="flex items-center gap-2 text-sm text-fg-muted">
                 Show
                 <select v-model="statusFilter" class="rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg">
@@ -53,7 +57,7 @@ const actions = [{ label: 'View', kind: 'view', link: '/bls/{id}' }];
                 :options="options"
                 @success="opened"
             />
-        </div>
+        </PageHeading>
 
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
             <ShTable

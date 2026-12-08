@@ -1,18 +1,19 @@
 <script setup>
 import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShConfirmAction, ShDialogForm, ShTabs } from '@iankibetsh/sh-tailwind';
-import { ArrowLeft, CircleAlert, Ellipsis, FileText, LoaderCircle, Pencil, Route, Trash2 } from '@lucide/vue';
+import { ArrowLeft, CircleAlert, Ellipsis, FileText, LoaderCircle, Route, Trash2 } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useBreadcrumbLabel } from '@/lib/pageMeta';
 import { useDropdown } from '@/composables/useDropdown';
-import { withData } from '@/lib/formDefaults';
+import { isBackOfficeUser } from '@/lib/app';
 import BlActivity from './components/BlActivity.vue';
 import BlClearance from './components/BlClearance.vue';
 import BlContainers from './components/BlContainers.vue';
 import BlDailyReport from './components/BlDailyReport.vue';
 import BlDocuments from './components/BlDocuments.vue';
 import BlFacts from './components/BlFacts.vue';
+import BlInternalNotes from './components/BlInternalNotes.vue';
 import BlProgress from './components/BlProgress.vue';
 import { statusTone, useBlFormOptions } from './components/blForm';
 
@@ -22,6 +23,7 @@ const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 const can = (slug) => userStore.isAllowedTo(slug);
+const canReadInternalNotes = computed(() => isBackOfficeUser(userStore.user) && can('bl_notes.list'));
 const { open: actionsOpen, root: actionsMenu, toggle: toggleActions } = useDropdown();
 
 const tabs = computed(() => [
@@ -29,6 +31,7 @@ const tabs = computed(() => [
     { key: 'containers', permission: 'containers.list' },
     { key: 'clearance', permission: 'clearance.view' },
     { key: 'documents', permission: 'documents.view' },
+    ...(canReadInternalNotes.value ? [{ key: 'notes' }] : []),
 ].filter((tab) => !tab.permission || can(tab.permission)));
 const activeTab = computed(() => {
     const requested = route.query.tab === 'activity' ? 'details' : route.query.tab;
@@ -49,7 +52,7 @@ const fetchBl = async () => {
     }
 };
 
-const { load, fields, onFieldChanged, draft, resetDraft } = useBlFormOptions();
+const { load, fields, ready, shippingLineDefaults } = useBlFormOptions({ editing: true });
 onMounted(() => { fetchBl(); load(); });
 useBreadcrumbLabel(() => bl.value?.bl_number);
 
@@ -85,29 +88,53 @@ const clearanceDetails = computed(() => [
     { label: 'Entry number', value: bl.value?.entry_number },
     { label: 'Entry lodged on', value: fmtDate(bl.value?.entry_lodged_at) },
     { label: 'Delivery order received', value: fmtDate(bl.value?.delivery_order_received_at) },
+]);
+
+const blDetails = computed(() => [
+    { label: 'BL / AWB number', value: bl.value?.bl_number },
+    { label: 'Client', value: bl.value?.client?.name },
+    { label: 'Category', value: bl.value?.category?.name },
+    { label: 'Mode', value: bl.value?.mode === 'air' ? 'Air' : 'Sea' },
+    { label: 'Allocated on', value: fmtDate(bl.value?.allocated_at) },
+    ...(bl.value?.closed_at ? [{ label: 'Closed on', value: fmtDate(bl.value.closed_at) }] : []),
+]);
+
+const routingDetails = computed(() => [
+    { label: 'Vessel / voyage', value: voyage.value },
+    { label: 'Shipping line', value: bl.value?.shipping_line?.name },
+    { label: 'Clearance route', value: clearanceRoute.value },
+    { label: 'ETA', value: fmtDate(bl.value?.eta), note: bl.value?.eta_override ? 'Set on this BL' : null },
+    { label: 'ATA', value: fmtDate(bl.value?.ata) },
     { label: 'Remarshalling free days', value: bl.value?.remarshalling_free_days },
     { label: 'Storage free days', value: bl.value?.storage_free_days },
 ]);
 
-const details = computed(() => {
-    const b = bl.value;
-    if (!b) return [];
-    return [
-        { label: 'Client', value: b.client?.name },
-        { label: 'Category', value: b.category?.name },
-        { label: 'Mode', value: b.mode === 'air' ? 'Air' : 'Sea' },
-        { label: 'Shipping line', value: b.shipping_line?.name },
-        { label: 'ETA', value: fmtDate(b.eta), note: b.eta_override ? 'Set on this BL' : null },
-        { label: 'ATA', value: fmtDate(b.ata) },
-        { label: 'Allocated on', value: fmtDate(b.allocated_at) },
-        { label: 'Consignee', value: b.consignee },
-        { label: 'Supplier', value: b.supplier_name },
-        { label: 'Goods', value: b.goods_description },
-        { label: 'HS code', value: b.hs_code },
-        ...(!can('clearance.view') ? clearanceDetails.value : []),
-        ...(b.closed_at ? [{ label: 'Closed on', value: fmtDate(b.closed_at) }] : []),
-    ];
+const cargoDetails = computed(() => [
+    { label: 'Consignee', value: bl.value?.consignee },
+    { label: 'Supplier', value: bl.value?.supplier_name },
+    { label: 'Goods', value: bl.value?.goods_description },
+    { label: 'HS code', value: bl.value?.hs_code },
+]);
+
+const fieldsFor = (...names) => names.map((name) => fields.value.find((field) => field.name === name));
+const keepCurrentOption = (field, option) => {
+    if (!option || field.options.some(({ id }) => id === option.id)) return field;
+    return { ...field, options: [...field.options, option] };
+};
+const blFields = computed(() => {
+    const [number, client, category, mode, allocated] = fieldsFor('bl_number', 'client_id', 'bl_category_id', 'mode', 'allocated_at');
+    return [number, keepCurrentOption(client, bl.value?.client), keepCurrentOption(category, bl.value?.category), mode, allocated];
 });
+const routingFields = computed(() => {
+    const [voyageField, line, ...routing] = fieldsFor(
+        'voyage_id', 'shipping_line_id', 'clearance_route', 'cfs_name', 'eta_override', 'remarshalling_free_days', 'storage_free_days',
+    );
+    const currentVoyage = bl.value?.voyage && { id: bl.value.voyage.id, name: voyage.value };
+    return [keepCurrentOption(voyageField, currentVoyage), keepCurrentOption(line, bl.value?.shipping_line), ...routing];
+});
+const cargoFields = computed(() => fieldsFor('consignee', 'supplier_name', 'goods_description', 'hs_code'));
+const customsFields = computed(() => fieldsFor('idf_number', 'entry_number', 'entry_lodged_at', 'delivery_order_received_at'));
+const notesFields = computed(() => fieldsFor('notes'));
 
 const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetchBl(); };
 </script>
@@ -148,22 +175,6 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                             @success="updated"
                         >
                             <template #trigger><Route :size="17" /> Change status</template>
-                        </ShDialogForm>
-                        <ShDialogForm
-                            v-if="can('bls.update')"
-                            title="Edit BL"
-                            action="ops/bls:update"
-                            :fields="withData(fields, draft ?? bl)"
-                            :current-data="draft ?? bl"
-                            size="lg"
-                            submit-label="Save changes"
-                            success-message="BL updated"
-                            btn-class="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-fg-muted hover:text-fg"
-                            @field-changed="onFieldChanged"
-                            @closed="resetDraft"
-                            @success="updated"
-                        >
-                            <template #trigger><Pencil :size="16" /> Edit BL</template>
                         </ShDialogForm>
                         <BlDailyReport v-if="can('daily_reports.view')" :bl="bl" />
                         <div v-if="can('bls.delete')" ref="actionsMenu" class="relative">
@@ -235,7 +246,13 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                         <template #tab-details>
                             <div class="space-y-4">
                                 <BlProgress :statuses="statuses" :current-index="currentIndex" />
-                                <BlFacts title="BL details" :items="details" :notes="bl.notes" />
+                                <BlFacts title="BL information" :items="blDetails" :fields="blFields" :record="bl" :editable="ready && can('bls.update')" @updated="updated" />
+                                <BlFacts title="Voyage and routing" :items="routingDetails" :fields="routingFields" :record="bl" :editable="ready && can('bls.update')"
+                                    :field-defaults="shippingLineDefaults" @updated="updated" />
+                                <BlFacts title="Cargo" :items="cargoDetails" :fields="cargoFields" :record="bl" :editable="can('bls.update')" @updated="updated" />
+                                <BlFacts v-if="!can('clearance.view')" title="Customs references" :items="clearanceDetails" :fields="customsFields"
+                                    :record="bl" :editable="can('bls.update')" @updated="updated" />
+                                <BlFacts title="Notes" :notes="bl.notes" :fields="notesFields" :record="bl" :editable="can('bls.update')" @updated="updated" />
                             </div>
                         </template>
                         <template #tab-containers>
@@ -243,11 +260,14 @@ const updated = (response) => { bl.value = { ...bl.value, ...response.bl }; fetc
                         </template>
                         <template #tab-clearance>
                             <BlClearance :bl="bl" @changed="fetchBl">
-                                <BlFacts title="Customs references" :items="clearanceDetails" />
+                                <BlFacts title="Customs references" :items="clearanceDetails" :fields="customsFields" :record="bl" :editable="can('bls.update')" @updated="updated" />
                             </BlClearance>
                         </template>
                         <template #tab-documents>
-                            <BlDocuments :bl="bl" @changed="fetchBl" />
+                            <BlDocuments v-if="can('documents.view')" :bl="bl" @changed="fetchBl" />
+                        </template>
+                        <template #tab-notes>
+                            <BlInternalNotes v-if="canReadInternalNotes" :key="bl.id" :bl-id="bl.id" />
                         </template>
                     </ShTabs>
                 </div>

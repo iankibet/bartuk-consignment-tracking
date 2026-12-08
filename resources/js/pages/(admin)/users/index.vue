@@ -4,14 +4,8 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
-
-definePage({
-    meta: {
-        title: 'Users',
-        description: 'Agent staff and client logins. Administrators are managed under Admins.',
-    },
-});
 
 const userStore = useUserStore();
 const can = (slug) => userStore.isAllowedTo(slug);
@@ -87,8 +81,9 @@ const actions = [
 </script>
 
 <template>
-    <section>
-        <div class="mb-6 flex justify-end">
+    <section class="space-y-5">
+        <PageHeading title="Users"
+            description="Create staff and client logins, update their access, and reset passwords. Use Admins to manage administrator accounts.">
             <ShDialogForm
                 v-if="can('users.create')"
                 title="New user"
@@ -101,7 +96,7 @@ const actions = [
             >
                 <template #trigger><Plus :size="18" /> New user</template>
             </ShDialogForm>
-        </div>
+        </PageHeading>
 
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 shadow-[0_24px_70px_-45px_rgba(15,35,30,0.45)] sm:p-6">
             <ShTable

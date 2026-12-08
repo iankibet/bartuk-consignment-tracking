@@ -8,6 +8,7 @@ namespace App\Enums;
  */
 enum BlStatus: string
 {
+    case AwaitingDocuments = 'awaiting_documents';
     case DocsReceived = 'docs_received';
     case EntryLodged = 'entry_lodged';
     case VesselExpected = 'vessel_expected';
@@ -22,6 +23,7 @@ enum BlStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::AwaitingDocuments => 'Awaiting documents',
             self::DocsReceived => 'Documents received',
             self::EntryLodged => 'IDF / entry lodged',
             self::VesselExpected => 'Vessel expected',

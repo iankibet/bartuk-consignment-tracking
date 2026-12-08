@@ -18,6 +18,7 @@ use Iankibet\Streamline\Stream;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -81,9 +82,22 @@ class BlsStream extends Stream
     #[Permission('bls.create')]
     public function formOptions(): array
     {
+        return $this->formChoices();
+    }
+
+    /** @return array<string, mixed> */
+    #[Permission('bls.update')]
+    public function editOptions(): array
+    {
+        return $this->formChoices();
+    }
+
+    /** @return array<string, mixed> */
+    private function formChoices(): array
+    {
         return [
             'status' => 'success',
-            'clients' => Client::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'clients' => Client::query()->visibleTo(auth()->user())->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'categories' => BlCategory::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'shipping_lines' => ShippingLine::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'default_free_days']),
             'voyages' => Voyage::query()->with('shippingLine:id,name,default_free_days')->latest('eta')->limit(200)
@@ -117,19 +131,23 @@ class BlsStream extends Stream
     #[Permission('bls.update')]
     public function update(?int $id = null): array
     {
-        $bl = $this->visible()->findOrFail($id ?? request()->integer('id'));
-        $bl->fill($this->validated($bl))->save();
+        $bl = DB::transaction(function () use ($id): Bl {
+            $bl = $this->visible()->lockForUpdate()->findOrFail($id ?? request()->integer('id'));
+            $bl->fill($this->validated($bl))->save();
 
-        // the BL's free days and route feed its containers' charge start dates
-        if ($bl->wasChanged(['remarshalling_free_days', 'storage_free_days', 'clearance_route'])) {
-            $clock = ChargeClock::current();
-            foreach ($bl->containers()->get() as $container) {
-                $container->setRelation('bl', $bl);
-                $clock->apply($container);
-                $container->saveQuietly();
+            // The BL's free days and route feed its containers' charge start dates.
+            if ($bl->wasChanged(['remarshalling_free_days', 'storage_free_days', 'clearance_route'])) {
+                $clock = ChargeClock::current();
+                foreach ($bl->containers()->get() as $container) {
+                    $container->setRelation('bl', $bl);
+                    $clock->apply($container);
+                    $container->saveQuietly();
+                }
             }
-        }
-        ShRepository::storeLog('bl_updated', "Updated BL {$bl->bl_number}", $bl);
+            ShRepository::storeLog('bl_updated', "Updated BL {$bl->bl_number}", $bl);
+
+            return $bl;
+        }, attempts: 3);
 
         return ['status' => 'success', 'bl' => $bl->fresh()];
     }
@@ -179,15 +197,21 @@ class BlsStream extends Stream
     /** @return array<string, mixed> */
     private function validated(Bl $bl): array
     {
+        $required = $bl->exists ? ['sometimes', 'required'] : ['required'];
+        $route = request()->input('clearance_route', $bl->clearance_route?->value);
+        $routingSubmitted = request()->hasAny(['clearance_route', 'cfs_name']);
+        $needsCfsName = $routingSubmitted && $route === ClearanceRoute::Cfs->value
+            && (request()->has('cfs_name') || $bl->clearance_route !== ClearanceRoute::Cfs || blank($bl->cfs_name));
+
         $data = Validator::validate(request()->all(), [
-            'bl_number' => ['required', 'string', 'max:50', Rule::unique('bls', 'bl_number')->ignore($bl->id)],
-            'client_id' => ['required', 'integer', Rule::exists('clients', 'id')],
-            'bl_category_id' => ['nullable', 'integer', Rule::exists('bl_categories', 'id')],
+            'bl_number' => [...$required, 'string', 'max:50', Rule::unique('bls', 'bl_number')->ignore($bl->id)],
+            'client_id' => [...$required, 'integer', Rule::exists('clients', 'id')],
+            'bl_category_id' => [$bl->exists ? 'nullable' : 'required', 'integer', Rule::exists('bl_categories', 'id')],
             'shipping_line_id' => ['nullable', 'integer', Rule::exists('shipping_lines', 'id')],
             'voyage_id' => ['nullable', 'integer', Rule::exists('voyages', 'id')],
-            'mode' => ['required', Rule::in(['sea', 'air'])],
-            'clearance_route' => ['required', Rule::enum(ClearanceRoute::class)],
-            'cfs_name' => [Rule::requiredIf(request()->input('clearance_route') === ClearanceRoute::Cfs->value), 'nullable', 'string', 'max:255'],
+            'mode' => [...$required, Rule::in(['sea', 'air'])],
+            'clearance_route' => [...$required, Rule::enum(ClearanceRoute::class)],
+            'cfs_name' => [Rule::requiredIf($needsCfsName), 'nullable', 'string', 'max:255'],
             'consignee' => ['nullable', 'string', 'max:255'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
             'goods_description' => ['nullable', 'string', 'max:2000'],
@@ -201,9 +225,12 @@ class BlsStream extends Stream
             'storage_free_days' => ['nullable', 'integer', 'min:0', 'max:365'],
             'allocated_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:5000'],
-        ], ['cfs_name.required' => 'Name the CFS the cargo is going to.']);
+        ], [
+            'bl_category_id.required' => 'Select a BL category.',
+            'cfs_name.required' => 'Name the CFS the cargo is going to.',
+        ]);
 
-        if ($data['clearance_route'] !== ClearanceRoute::Cfs->value) {
+        if ($routingSubmitted && $route !== ClearanceRoute::Cfs->value) {
             $data['cfs_name'] = null;
         }
 

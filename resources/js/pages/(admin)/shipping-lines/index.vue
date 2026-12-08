@@ -4,14 +4,8 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
-
-definePage({
-    meta: {
-        title: 'Shipping lines',
-        description: 'Carriers on our BLs. Default free days are only pre-filled on new BLs.',
-    },
-});
 
 const userStore = useUserStore();
 const table = ref(null);
@@ -27,7 +21,13 @@ const columns = [
 const fields = [
     { name: 'name', label: 'Name', required: true, placeholder: 'e.g. Mediterranean Shipping Company' },
     { name: 'code', label: 'Code', placeholder: 'e.g. MSC' },
-    { name: 'default_free_days', type: 'number', min: 0, label: 'Default free days', helper: 'Suggested on new BLs. You can still change it per BL.' },
+    {
+        name: 'default_free_days',
+        type: 'number',
+        min: 0,
+        label: 'Default free days',
+        helper: 'Prefills the free days before storage and remarshalling charges start on new bills of lading. Leave blank if the allowance varies by shipment. Enter 0 for no free days.',
+    },
     { name: 'is_active', type: 'select', label: 'Status', value: 1, options: [{ value: 1, label: 'Active' }, { value: 0, label: 'Inactive' }] },
 ];
 
@@ -38,8 +38,9 @@ const actions = [{ label: 'Edit', kind: 'edit', handler: (row) => { editing.valu
 </script>
 
 <template>
-    <section>
-        <div class="mb-6 flex justify-end">
+    <section class="space-y-5">
+        <PageHeading title="Shipping lines"
+            description="Manage the ocean carriers used on shipments and set suggested storage and remarshalling free days for new bills of lading.">
             <ShDialogForm
                 v-if="userStore.isAllowedTo('shipping_lines.create')"
                 title="New shipping line"
@@ -52,7 +53,7 @@ const actions = [{ label: 'Edit', kind: 'edit', handler: (row) => { editing.valu
             >
                 <template #trigger><Plus :size="18" /> New shipping line</template>
             </ShDialogForm>
-        </div>
+        </PageHeading>
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
             <ShTable ref="table" endpoint="admin/shipping-lines:list" :columns="columns" sort-by="name" sort-method="asc" empty-message="No shipping lines yet." :cache="false">
 <template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>

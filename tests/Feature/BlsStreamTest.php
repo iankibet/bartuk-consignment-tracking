@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\BlStatus;
 use App\Models\Bl;
+use App\Models\BlCategory;
 use App\Models\Client;
 use App\Models\Container;
 use App\Models\Core\Department;
@@ -26,13 +27,19 @@ class BlsStreamTest extends TestCase
     public function test_staff_can_create_a_bl_with_only_the_intake_fields(): void
     {
         $client = Client::factory()->create();
+        $category = BlCategory::query()->create(['name' => 'Vehicles']);
 
         $this->stream('ops/bls', 'create', [], $this->staffToken(), [
-            'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'mode' => 'sea', 'clearance_route' => 'icd',
-        ])->assertOk()->assertJsonPath('bl.bl_number', 'INTAKE123');
+            'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'bl_category_id' => $category->id,
+            'mode' => 'sea', 'clearance_route' => 'icd',
+        ])->assertOk()
+            ->assertJsonPath('bl.bl_number', 'INTAKE123')
+            ->assertJsonPath('bl.status', 'awaiting_documents')
+            ->assertJsonPath('bl.status_label', 'Awaiting documents');
 
         $this->assertDatabaseHas('bls', [
-            'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'voyage_id' => null, 'cfs_name' => null,
+            'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'bl_category_id' => $category->id,
+            'voyage_id' => null, 'cfs_name' => null,
         ]);
     }
 
@@ -56,6 +63,7 @@ class BlsStreamTest extends TestCase
     {
         $token = $this->staffToken();
         $client = Client::factory()->create();
+        $category = BlCategory::query()->create(['name' => 'Vehicles']);
         $line = ShippingLine::query()->create(['name' => 'MSC', 'code' => 'MSC']);
 
         $voyageId = $this->stream('admin/voyages', 'create', [], $token, [
@@ -63,12 +71,12 @@ class BlsStreamTest extends TestCase
         ])->assertOk()->json('voyage.id');
 
         $blId = $this->stream('ops/bls', 'create', [], $token, [
-            'bl_number' => 'MEDUKE123456', 'client_id' => $client->id, 'shipping_line_id' => $line->id,
+            'bl_number' => 'MEDUKE123456', 'client_id' => $client->id, 'bl_category_id' => $category->id, 'shipping_line_id' => $line->id,
             'voyage_id' => $voyageId, 'mode' => 'sea', 'clearance_route' => 'icd',
             'remarshalling_free_days' => 4, 'storage_free_days' => 4, 'allocated_at' => '2026-12-01',
         ])
             ->assertOk()
-            ->assertJsonPath('bl.status', 'docs_received')
+            ->assertJsonPath('bl.status', 'awaiting_documents')
             ->assertJsonPath('bl.eta', '2026-12-10')
             ->assertJsonPath('bl.ata', null)
             ->assertJsonPath('bl.allocated_at', '2026-12-01')
@@ -83,7 +91,7 @@ class BlsStreamTest extends TestCase
             ->assertOk()
             ->assertJsonPath('bl.ata', '2026-12-11')
             ->assertJsonPath('bl.voyage.vessel_name', 'MSC Daniela')
-            ->assertJsonPath('bl.status_events.0.to_value', 'docs_received');
+            ->assertJsonPath('bl.status_events.0.to_value', 'awaiting_documents');
 
         // a BL-level ETA overrides the voyage's
         $this->stream('ops/bls', 'update', [], $token, [
@@ -107,7 +115,45 @@ class BlsStreamTest extends TestCase
             'bl_number' => 'TAKEN1', 'mode' => 'ship', 'clearance_route' => 'cfs',
         ])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['bl_number', 'client_id', 'mode', 'cfs_name']);
+            ->assertJsonValidationErrors(['bl_number', 'client_id', 'bl_category_id', 'mode', 'cfs_name']);
+    }
+
+    public function test_staff_can_edit_bl_fields_independently(): void
+    {
+        $token = $this->staffToken();
+        $bl = Bl::factory()->create(['clearance_route' => 'cfs', 'cfs_name' => 'Example CFS', 'notes' => 'Original notes']);
+
+        $this->stream('ops/bls', 'update', [], $token, ['id' => $bl->id, 'notes' => 'Updated notes'])
+            ->assertOk()
+            ->assertJsonPath('bl.notes', 'Updated notes')
+            ->assertJsonPath('bl.bl_number', $bl->bl_number)
+            ->assertJsonPath('bl.client_id', $bl->client_id)
+            ->assertJsonPath('bl.cfs_name', 'Example CFS');
+
+        $this->stream('ops/bls', 'update', [], $token, ['id' => $bl->id, 'cfs_name' => null])
+            ->assertUnprocessable()->assertJsonValidationErrors(['cfs_name']);
+        $this->stream('ops/bls', 'update', [], $token, ['id' => $bl->id, 'clearance_route' => 'direct'])
+            ->assertOk()->assertJsonPath('bl.cfs_name', null);
+        $this->stream('ops/bls', 'update', [], $token, ['id' => $bl->id, 'clearance_route' => 'cfs'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['cfs_name']);
+        $this->stream('ops/bls', 'update', [], $token, ['id' => $bl->id, 'clearance_route' => 'cfs', 'cfs_name' => 'New CFS'])
+            ->assertOk()->assertJsonPath('bl.cfs_name', 'New CFS');
+    }
+
+    public function test_edit_options_require_update_permission(): void
+    {
+        $department = Department::query()->create(['name' => 'BL editors']);
+        DepartmentPermission::query()->create([
+            'department_id' => $department->id, 'module' => 'bls',
+            'permissions' => json_encode(['update'], JSON_THROW_ON_ERROR),
+        ]);
+        $editor = User::factory()->create(['role' => 'admin', 'department_id' => $department->id]);
+        $token = $editor->createToken('t')->plainTextToken;
+        $this->stream('ops/bls', 'editOptions', [], $token)->assertOk();
+        $this->stream('ops/bls', 'formOptions', [], $token)->assertForbidden();
+
+        $client = User::factory()->create(['role' => User::ROLE_CLIENT])->createToken('t')->plainTextToken;
+        $this->stream('ops/bls', 'editOptions', [], $client)->assertForbidden();
     }
 
     public function test_bl_summary_counts_open_items_only_and_respects_section_permissions(): void
@@ -150,6 +196,10 @@ class BlsStreamTest extends TestCase
         $bl = Bl::factory()->create();
 
         $this->stream('ops/bls', 'changeStatus', [], $token, [
+            'id' => $bl->id, 'status' => 'docs_received', 'occurred_at' => '2026-12-01 09:00',
+        ])->assertOk()->assertJsonPath('bl.status_label', 'Documents received');
+
+        $this->stream('ops/bls', 'changeStatus', [], $token, [
             'id' => $bl->id, 'status' => 'entry_lodged', 'occurred_at' => '2026-12-01 09:30', 'remarks' => 'Entry C123 lodged',
         ])->assertOk()->assertJsonPath('bl.status', 'entry_lodged')->assertJsonPath('bl.status_label', 'IDF / entry lodged');
 
@@ -166,9 +216,10 @@ class BlsStreamTest extends TestCase
             ->assertOk()->assertJsonPath('bl.closed_at', null);
 
         $events = $bl->statusEvents()->get();
-        $this->assertSame(['cleared', 'closed', 'entry_lodged'], $events->pluck('to_value')->all());
-        $this->assertSame('Entry C123 lodged', $events->last()->remarks);
-        $this->assertSame('2026-12-01 09:30:00', $events->last()->occurred_at->format('Y-m-d H:i:s'));
+        $this->assertSame(['cleared', 'closed', 'entry_lodged', 'docs_received'], $events->pluck('to_value')->all());
+        $entry = $events->firstWhere('to_value', 'entry_lodged');
+        $this->assertSame('Entry C123 lodged', $entry->remarks);
+        $this->assertSame('2026-12-01 09:30:00', $entry->occurred_at->format('Y-m-d H:i:s'));
     }
 
     public function test_client_logins_only_see_their_own_bls_and_cannot_change_them(): void

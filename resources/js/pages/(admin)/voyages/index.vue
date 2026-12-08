@@ -3,14 +3,8 @@ import { shApis, useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
-
-definePage({
-    meta: {
-        title: 'Voyages',
-        description: 'Vessel calls. Set ETA and ATA here once and every BL on the vessel shows it.',
-    },
-});
 
 const userStore = useUserStore();
 const table = ref(null);
@@ -47,8 +41,9 @@ const actions = [{ label: 'Edit', kind: 'edit', handler: (row) => { editing.valu
 </script>
 
 <template>
-    <section>
-        <div class="mb-6 flex justify-end">
+    <section class="space-y-5">
+        <PageHeading title="Voyages"
+            description="Record when a vessel is expected in Mombasa and when it arrives. Linked bills of lading use these dates by default.">
             <ShDialogForm
                 v-if="userStore.isAllowedTo('voyages.create')"
                 title="New voyage"
@@ -61,7 +56,7 @@ const actions = [{ label: 'Edit', kind: 'edit', handler: (row) => { editing.valu
             >
                 <template #trigger><Plus :size="18" /> New voyage</template>
             </ShDialogForm>
-        </div>
+        </PageHeading>
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
             <ShTable ref="table" endpoint="admin/voyages:list" :columns="columns" search-placeholder="Search vessel, voyage, line or port" sort-by="voyages.eta" sort-method="desc" empty-message="No voyages yet." :cache="false">
 <template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>

@@ -1,0 +1,12 @@
+{
+    "main": "ops/bl-notes",
+    "roles": ["admin", "staff"],
+    "label": "Internal BL notes",
+    "description": "Notes shared within the operations team.",
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"], "description": "Read internal notes on a BL" },
+        "create": { "main": "create", "roles": ["admin", "staff"], "description": "Add an internal note" },
+        "update": { "main": "update", "roles": ["admin", "staff"], "description": "Edit your own internal notes" },
+        "delete": { "main": "destroy", "roles": ["admin"], "description": "Remove internal notes" }
+    }
+}

@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Documents on a BL. The BL's category gives the checklist of document types.
- * Staff upload any document (a new type is saved to the category); client
+ * Staff record receipt or upload a document (new types are saved to the category); client
  * logins upload only against an open request from an agent. Files are private
  * and downloaded through short-lived signed links.
  */
@@ -77,7 +77,7 @@ class DocumentsStream extends Stream
     }
 
     /**
-     * Staff upload. Pick a type from the category, or type a new one (saved
+     * Staff document receipt, with an optional upload. Pick a type from the category, or type a new one (saved
      * to the category as an optional type for next time).
      *
      * @return array{status: string, document: Document, message: string}
@@ -85,13 +85,48 @@ class DocumentsStream extends Stream
     #[Permission('documents.upload')]
     public function upload(): array
     {
+        return $this->saveStaffDocument();
+    }
+
+    /** @return array{status: string, document: Document, message: string} */
+    #[Permission('documents.upload')]
+    public function attach(): array
+    {
+        return $this->saveStaffDocument(fileRequired: true);
+    }
+
+    /** @return array{status: string, message: string} */
+    #[Permission('documents.upload')]
+    public function markProvided(): array
+    {
+        return DB::transaction(function (): array {
+            $bl = Bl::query()->visibleTo(auth()->user())->lockForUpdate()->findOrFail(request()->integer('bl_id'));
+            $data = Validator::validate(request()->all(), [
+                'document_type_id' => ['required', 'integer', Rule::exists('document_types', 'id')
+                    ->where('bl_category_id', $bl->bl_category_id)->where('is_active', true)->where('is_required', true)],
+                ...$this->documentDetailsRules($bl),
+            ]);
+            $type = DocumentType::query()->findOrFail($data['document_type_id']);
+
+            if ($bl->documents()->where('document_type_id', $type->id)->where('container_id', $data['container_id'] ?? null)->exists()) {
+                return ['status' => 'success', 'message' => "{$type->name} was already provided"];
+            }
+
+            $this->store($bl, null, $type, $type->name, $data, null);
+
+            return ['status' => 'success', 'message' => "{$type->name} marked as provided"];
+        }, attempts: 3);
+    }
+
+    /** @return array{status: string, document: Document, message: string} */
+    private function saveStaffDocument(bool $fileRequired = false): array
+    {
         $bl = $this->bl(request()->integer('bl_id'));
         $data = Validator::validate(request()->all(), [
-            'file' => ['required', 'file', 'mimes:'.self::MIMES, 'max:'.self::MAX_KB],
+            'file' => [$fileRequired ? 'required' : 'nullable', 'file', 'mimes:'.self::MIMES, 'max:'.self::MAX_KB],
             'document_type_id' => ['nullable', 'integer', Rule::exists('document_types', 'id')->where('bl_category_id', $bl->bl_category_id)],
             'type_name' => ['required_without:document_type_id', 'nullable', 'string', 'max:255'],
-            'container_id' => ['nullable', 'integer', Rule::exists('containers', 'id')->where('bl_id', $bl->id)],
-            'notes' => ['nullable', 'string', 'max:2000'],
+            ...$this->documentDetailsRules($bl),
         ], [
             'type_name.required_without' => 'Pick a document type or type a new one.',
             'document_type_id.exists' => 'That document type belongs to another category.',
@@ -107,11 +142,21 @@ class DocumentsStream extends Stream
             );
         }
 
-        // an open request for the same type is fulfilled by this upload
-        $openRequest = $type ? $bl->documentRequests()->where('status', 'open')->where('document_type_id', $type->id)->first() : null;
-        $document = $this->store($bl, request()->file('file'), $type, $type?->name ?? trim($data['type_name']), $data, $openRequest);
+        $file = request()->file('file');
+        // An open request for a file stays open when staff only record receipt.
+        $openRequest = $file && $type ? $bl->documentRequests()->where('status', 'open')->where('document_type_id', $type->id)->first() : null;
+        $document = $this->store($bl, $file, $type, $type?->name ?? trim($data['type_name']), $data, $openRequest);
+        $action = $file ? 'uploaded' : 'recorded as received';
 
-        return ['status' => 'success', 'document' => $document, 'message' => "{$document->type_name} uploaded"];
+        return ['status' => 'success', 'document' => $document, 'message' => "{$document->type_name} {$action}"];
+    }
+
+    private function documentDetailsRules(Bl $bl): array
+    {
+        return [
+            'container_id' => ['nullable', 'integer', Rule::exists('containers', 'id')->where('bl_id', $bl->id)],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ];
     }
 
     /**
@@ -148,6 +193,7 @@ class DocumentsStream extends Stream
     {
         $document = Document::query()->findOrFail($id ?? request()->integer('id'));
         $this->bl($document->bl_id); // only users who can see the BL
+        abort_unless($document->hasFile(), 404);
         ShRepository::storeLog('document_downloaded', "Downloaded {$document->original_name}", $document);
 
         return ['status' => 'success', 'url' => $document->temporaryUrl()];
@@ -159,16 +205,19 @@ class DocumentsStream extends Stream
     {
         $document = Document::query()->findOrFail($id ?? request()->integer('id'));
         $bl = $this->bl($document->bl_id);
-        DB::transaction(function () use ($document, $bl): void {
+        $hasFile = $document->hasFile();
+        $event = $hasFile ? 'document_deleted' : 'document_receipt_removed';
+        DB::transaction(function () use ($document, $bl, $event): void {
             $document->delete();
             $bl->statusEvents()->create([
-                'field' => 'document_deleted', 'from_value' => $document->type_name, 'to_value' => $document->original_name,
+                'field' => $event, 'from_value' => $document->type_name, 'to_value' => $document->original_name,
                 'occurred_at' => now(), 'recorded_by' => auth()->id(),
             ]);
         });
-        ShRepository::storeLog('document_deleted', "Deleted {$document->original_name} from BL {$bl->bl_number}", $bl);
+        $label = $hasFile ? $document->original_name : "receipt for {$document->type_name}";
+        ShRepository::storeLog($event, "Removed {$label} from BL {$bl->bl_number}", $bl);
 
-        return ['status' => 'success', 'message' => 'Document deleted'];
+        return ['status' => 'success', 'message' => $hasFile ? 'Document deleted' : 'Document receipt removed'];
     }
 
     // ── requests to the client ───────────────────────────────────────
@@ -231,14 +280,17 @@ class DocumentsStream extends Stream
     }
 
     /** @param  array<string, mixed>  $data */
-    private function store(Bl $bl, UploadedFile $file, ?DocumentType $type, string $typeName, array $data, ?DocumentRequest $request): Document
+    private function store(Bl $bl, ?UploadedFile $file, ?DocumentType $type, string $typeName, array $data, ?DocumentRequest $request): Document
     {
-        $disk = config('filesystems.documents_disk', 'local');
-        $name = Str::limit(Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)), 80, '') ?: 'document';
-        // a random folder per file keeps names unguessable while the file keeps
-        // its own (cleaned) name, which is what the browser saves it as
-        $path = $file->storeAs("documents/bl-{$bl->id}/".Str::uuid(), $name.'.'.strtolower($file->getClientOriginalExtension()), $disk);
-        throw_unless($path, ValidationException::withMessages(['file' => ['The file could not be saved. Try again.']]));
+        $disk = null;
+        $path = null;
+        if ($file) {
+            $disk = config('filesystems.documents_disk', 'local');
+            $name = Str::limit(Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)), 80, '') ?: 'document';
+            // A random folder makes the path unguessable while keeping the file's cleaned name.
+            $path = $file->storeAs("documents/bl-{$bl->id}/".Str::uuid(), $name.'.'.strtolower($file->getClientOriginalExtension()), $disk);
+            throw_unless($path, ValidationException::withMessages(['file' => ['The file could not be saved. Try again.']]));
+        }
 
         try {
             return DB::transaction(function () use ($bl, $file, $type, $typeName, $data, $request, $disk, $path) {
@@ -249,23 +301,27 @@ class DocumentsStream extends Stream
                     'document_request_id' => $request?->id,
                     'disk' => $disk,
                     'path' => $path,
-                    'original_name' => $file->getClientOriginalName(),
-                    'mime_type' => $file->getMimeType(),
-                    'size' => $file->getSize(),
+                    'original_name' => $file?->getClientOriginalName(),
+                    'mime_type' => $file?->getMimeType(),
+                    'size' => $file?->getSize() ?? 0,
                     'notes' => $data['notes'] ?? null,
                     'uploaded_by' => auth()->id(),
                 ]);
                 $request?->update(['status' => 'fulfilled', 'fulfilled_at' => now()]);
+                $event = $file ? 'document_uploaded' : 'document_receipt_recorded';
                 $bl->statusEvents()->create([
-                    'field' => 'document_uploaded', 'from_value' => $typeName, 'to_value' => $document->original_name,
+                    'field' => $event, 'from_value' => $typeName, 'to_value' => $document->original_name,
                     'occurred_at' => now(), 'recorded_by' => auth()->id(), 'remarks' => $document->notes,
                 ]);
-                ShRepository::storeLog('document_uploaded', "Uploaded {$typeName} to BL {$bl->bl_number}", $bl);
+                $action = $file ? 'Uploaded' : 'Recorded receipt of';
+                ShRepository::storeLog($event, "{$action} {$typeName} on BL {$bl->bl_number}", $bl);
 
                 return $document->load('uploader:id,name,role');
             });
         } catch (\Throwable $e) {
-            Storage::disk($disk)->delete($path); // don't leave an orphan file behind
+            if ($path !== null) {
+                Storage::disk($disk)->delete($path);
+            }
 
             throw $e;
         }

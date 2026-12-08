@@ -11,7 +11,7 @@ const props = defineProps({
 const emit = defineEmits(['success']);
 
 const freeDays = ['remarshalling_free_days', 'storage_free_days'];
-const details = ['voyage_id', 'shipping_line_id', 'bl_category_id', 'allocated_at', 'eta_override', ...freeDays, 'notes'];
+const details = ['voyage_id', 'shipping_line_id', 'allocated_at', 'eta_override', ...freeDays, 'notes'];
 
 const showDetails = ref(false);
 const formFields = shallowRef([]);
@@ -63,6 +63,7 @@ function refreshFields() {
     formFields.value = [
         field('bl_number'),
         field('client_id', { component: BlClientInput, options: clientOptions(), props: { onClientCreated: addClientOption } }),
+        field('bl_category_id', { required: true }),
         field('mode'),
         field('clearance_route'),
         ...(draft.clearance_route === 'cfs' ? [field('cfs_name', { required: true, helper: '' })] : []),

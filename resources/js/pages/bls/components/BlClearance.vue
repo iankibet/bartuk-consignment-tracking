@@ -92,7 +92,7 @@ const chargeFields = computed(() => [
     }] : []),
     { name: 'authority', type: 'select', label: 'Payable to', required: true, value: 'kpa', options: summary.value?.options.payees ?? [] },
     { name: 'description', type: 'text', label: 'Charge', required: true, placeholder: 'e.g. Wharfage, port storage, verification' },
-    { name: 'amount', type: 'number', min: 0, step: 0.01, label: 'Amount', required: true },
+    { name: 'amount', mask: 'money', label: 'Amount', required: true },
     { name: 'currency', type: 'select', label: 'Currency', required: true, value: 'KES', options: ['KES', 'USD'] },
     { name: 'container_id', type: 'select', label: 'Container (if charged per container)', placeholder: 'Whole BL', options: summary.value?.options.containers ?? [] },
     { name: 'status', type: 'select', label: 'Status', required: true, value: 'assessed', options: [{ value: 'assessed', label: 'Assessed, unpaid' }, { value: 'paid', label: 'Paid' }] },

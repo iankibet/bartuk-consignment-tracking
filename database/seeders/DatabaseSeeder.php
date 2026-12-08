@@ -112,7 +112,7 @@ class DatabaseSeeder extends Seeder
                 'remarshalling_free_days' => $line->default_free_days, 'storage_free_days' => $line->default_free_days,
                 'allocated_at' => now()->subDays(12)->toDateString(), 'created_by' => $staff->id,
             ])->save();
-            $bl->statusEvents()->create(['field' => 'status', 'to_value' => 'docs_received', 'occurred_at' => now()->subDays(12), 'recorded_by' => $staff->id, 'remarks' => 'BL added']);
+            $bl->statusEvents()->create(['field' => 'status', 'to_value' => $bl->status->value, 'occurred_at' => now()->subDays(12), 'recorded_by' => $staff->id, 'remarks' => 'BL added']);
             foreach ($steps as $i => $step) {
                 $bl->changeStatus($step, now()->subDays(10 - 2 * $i), $staff);
             }

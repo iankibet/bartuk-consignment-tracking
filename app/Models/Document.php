@@ -9,8 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * A file on a BL. Stored on a private disk; downloads go through a short-lived
- * signed URL handed out only to users who can see the BL.
+ * A document received for a BL, optionally backed by a file on a private disk.
  */
 #[Fillable(['bl_id', 'container_id', 'document_type_id', 'type_name', 'document_request_id', 'disk', 'path', 'original_name', 'mime_type', 'size', 'notes', 'uploaded_by'])]
 #[Hidden(['disk', 'path'])]
@@ -22,6 +21,10 @@ class Document extends Model
     protected static function booted(): void
     {
         static::deleted(function (Document $document): void {
+            if (! $document->hasFile()) {
+                return;
+            }
+
             $disk = Storage::disk($document->disk);
             $disk->delete($document->path);
             $disk->deleteDirectory(dirname($document->path)); // its own random folder
@@ -46,10 +49,19 @@ class Document extends Model
         return $this->belongsTo(Container::class);
     }
 
+    public function hasFile(): bool
+    {
+        return $this->path !== null;
+    }
+
     public function temporaryUrl(): string
     {
+        $disposition = in_array($this->mime_type, ['application/pdf', 'image/jpeg', 'image/png'], true)
+            ? 'inline'
+            : 'attachment';
+
         return Storage::disk($this->disk)->temporaryUrl($this->path, now()->addMinutes(self::LINK_MINUTES), [
-            'ResponseContentDisposition' => 'attachment; filename="'.addslashes($this->original_name).'"',
+            'ResponseContentDisposition' => $disposition.'; filename="'.addslashes($this->original_name).'"',
         ]);
     }
 

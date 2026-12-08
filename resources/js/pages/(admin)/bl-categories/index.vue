@@ -3,14 +3,10 @@ import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm, ShTable, usePopups } from '@iankibetsh/sh-tailwind';
 import { ChevronRight, FileText, Plus, Receipt } from '@lucide/vue';
 import { onBeforeUnmount, ref } from 'vue';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
 
-definePage({
-    meta: {
-        title: 'BL categories',
-        description: 'Kinds of consignment with their usual charges and documents. Open one to manage them.',
-    },
-});
+definePage({ meta: { title: 'BL categories' } });
 
 const userStore = useUserStore();
 const popups = usePopups();
@@ -38,8 +34,9 @@ const fields = [
 </script>
 
 <template>
-    <section>
-        <div class="mb-6 flex justify-end">
+    <section class="space-y-5">
+        <PageHeading title="Bill of lading categories"
+            description="Group shipments by cargo type, such as vehicles or foodstuffs. Each category sets the document checklist and offers preset charges for its bills of lading.">
             <ShDialogForm
                 v-if="userStore.isAllowedTo('bl_categories.create')"
                 title="New BL category"
@@ -52,7 +49,7 @@ const fields = [
             >
                 <template #trigger><Plus :size="18" /> New category</template>
             </ShDialogForm>
-        </div>
+        </PageHeading>
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 sm:p-6">
             <ShTable ref="table" endpoint="admin/bl-categories:list" :columns="columns" sort-by="name" sort-method="asc" search-placeholder="Search categories" empty-message="No categories yet." :cache="false" @row-click="openCategory">
 <template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="() => table?.reload()" /></template>

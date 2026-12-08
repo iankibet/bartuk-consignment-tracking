@@ -54,7 +54,7 @@ const chargeColumns = [
 const chargeFields = computed(() => [
     { name: 'name', label: 'Charge', required: true, placeholder: 'e.g. Wharfage' },
     { name: 'authority', type: 'select', label: 'Payable to', required: true, value: 'kpa', options: payees.value },
-    { name: 'amount', type: 'number', min: 0, step: 0.01, label: 'Default amount', required: true, helper: 'Pre-filled on BLs; staff can change it per BL.' },
+    { name: 'amount', mask: 'money', label: 'Default amount', required: true, helper: 'Pre-filled on BLs; staff can change it per BL.' },
     { name: 'currency', type: 'select', label: 'Currency', required: true, value: 'KES', options: ['KES', 'USD'] },
     { name: 'is_active', type: 'select', label: 'Status', value: 1, options: yesNo(true, 'Offered on BLs', 'Hidden') },
 ]);

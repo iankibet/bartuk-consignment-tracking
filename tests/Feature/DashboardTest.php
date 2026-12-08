@@ -57,7 +57,7 @@ class DashboardTest extends TestCase
 
         $this->assertSame(3, $s['open_bls']);
         $stages = collect($s['stages'])->pluck('count', 'status');
-        $this->assertSame(2, $stages['docs_received']);
+        $this->assertSame(2, $stages['awaiting_documents']);
         $this->assertSame(1, $stages['arrived']);
         $this->assertArrayNotHasKey('closed', $stages->all());
         $this->assertSame(1, $s['storage_running']);

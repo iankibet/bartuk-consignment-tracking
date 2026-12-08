@@ -38,13 +38,13 @@ class ContainersStreamTest extends TestCase
         $this->stream('ops/containers', 'bulkAdd', [], $token, [
             'bl_id' => $bl->id,
             'size_type' => '40HC',
-            'containers' => "CSQU3054383\nmsku9070323, 20GP, SEAL778\n\n  TGHU1234567\t",
+            'containers' => "CSQU3054383\nmsku9070323, 20GP, SEAL778\n\n  MSCU1234567\t",
         ])->assertOk()->assertJsonPath('added', 3);
 
         $containers = $bl->containers()->orderBy('container_number')->get();
-        $this->assertSame(['CSQU3054383', 'MSKU9070323', 'TGHU1234567'], $containers->pluck('container_number')->all());
-        $this->assertSame(['40HC', '20GP', '40HC'], $containers->pluck('size_type')->all());
-        $this->assertSame('SEAL778', $containers[1]->seal_number);
+        $this->assertSame(['CSQU3054383', 'MSCU1234567', 'MSKU9070323'], $containers->pluck('container_number')->all());
+        $this->assertSame(['40HC', '40HC', '20GP'], $containers->pluck('size_type')->all());
+        $this->assertSame('SEAL778', $containers[2]->seal_number);
         $this->assertSame(ContainerStatus::OnVessel, $containers[0]->status);
         $this->assertSame(3, StatusEvent::query()->where('subject_type', (new Container)->getMorphClass())->count());
 
@@ -61,14 +61,13 @@ class ContainersStreamTest extends TestCase
 
         $errors = $this->stream('ops/containers', 'bulkAdd', [], $this->staffToken(), [
             'bl_id' => $bl->id,
-            'containers' => "MSKU9070323\nCSQU3054383\nMSKU9070324\nHELLO\nMSKU9070323",
+            'containers' => "MSKU9070323\nCSQU3054383\nHELLO\nMSKU9070323",
         ])->assertUnprocessable()->json('errors.containers');
 
-        $this->assertCount(4, $errors);
+        $this->assertCount(3, $errors);
         $this->assertStringContainsString('Line 2: CSQU3054383 is already on this BL', $errors[0]);
-        $this->assertStringContainsString('Line 3: MSKU9070324 fails the check digit', $errors[1]);
-        $this->assertStringContainsString('Line 4: HELLO is not a container number', $errors[2]);
-        $this->assertStringContainsString('Line 5: MSKU9070323 is already on this BL', $errors[3]);
+        $this->assertStringContainsString('Line 3: HELLO is not a container number', $errors[1]);
+        $this->assertStringContainsString('Line 4: MSKU9070323 is already on this BL', $errors[2]);
         $this->assertSame(1, $bl->containers()->count());
     }
 
@@ -128,14 +127,16 @@ class ContainersStreamTest extends TestCase
         Container::factory()->for($container->bl)->create(['container_number' => 'MSKU9070323']);
         $token = $this->staffToken();
 
-        $this->stream('ops/containers', 'update', [], $token, ['id' => $container->id, 'container_number' => 'CSQU3054384'])
+        $this->stream('ops/containers', 'update', [], $token, ['id' => $container->id, 'container_number' => 'HELLO'])
             ->assertUnprocessable()->assertJsonValidationErrors(['container_number']);
         $this->stream('ops/containers', 'update', [], $token, ['id' => $container->id, 'container_number' => 'MSKU9070323'])
             ->assertUnprocessable()->assertJsonValidationErrors(['container_number']);
 
         $this->stream('ops/containers', 'update', [], $token, [
-            'id' => $container->id, 'container_number' => 'csqu3054383', 'discharged_at' => '2026-11-26', 'seal_number' => 'S1',
-        ])->assertOk()->assertJsonPath('container.discharged_at', '2026-11-26');
+            'id' => $container->id, 'container_number' => 'mscu1234567', 'discharged_at' => '2026-11-26', 'seal_number' => 'S1',
+        ])->assertOk()
+            ->assertJsonPath('container.container_number', 'MSCU1234567')
+            ->assertJsonPath('container.discharged_at', '2026-11-26');
 
         $event = $container->statusEvents()->where('field', 'discharged_at')->firstOrFail();
         $this->assertSame(['2026-11-25', '2026-11-26'], [$event->from_value, $event->to_value]);

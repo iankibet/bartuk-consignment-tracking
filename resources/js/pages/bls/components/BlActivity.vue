@@ -23,6 +23,8 @@ const describe = (event) => {
         case 'issue_reopened': return `Reopened: ${event.to_value}`;
         case 'document_uploaded': return `${event.from_value} uploaded (${event.to_value})`;
         case 'document_deleted': return `${event.from_value} deleted (${event.to_value})`;
+        case 'document_receipt_recorded': return `${event.from_value} received (no file attached)`;
+        case 'document_receipt_removed': return `Receipt removed for ${event.from_value}`;
         case 'document_requested': return `Asked the client for: ${event.to_value}`;
         case 'document_request_cancelled': return `Request cancelled: ${event.to_value}`;
         default: return `${event.field}: ${event.to_value ?? '—'}`;

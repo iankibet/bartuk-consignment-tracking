@@ -4,14 +4,8 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
-
-definePage({
-    meta: {
-        title: 'Clients',
-        description: 'Importers we clear consignments for, and who gets their daily status email.',
-    },
-});
 
 const userStore = useUserStore();
 const can = (slug) => userStore.isAllowedTo(slug);
@@ -80,8 +74,9 @@ const reload = () => table.value?.reload();
 </script>
 
 <template>
-    <section>
-        <div class="mb-6 flex justify-end">
+    <section class="space-y-5">
+        <PageHeading title="Clients"
+            description="Manage the importers you clear shipments for, keep their contact details up to date, and choose who receives daily status reports.">
             <ShDialogForm
                 v-if="can('clients.create')"
                 title="New client"
@@ -94,7 +89,7 @@ const reload = () => table.value?.reload();
             >
                 <template #trigger><Plus :size="18" /> New client</template>
             </ShDialogForm>
-        </div>
+        </PageHeading>
 
         <div class="rounded-[1.5rem] border border-line bg-surface p-4 shadow-[0_24px_70px_-45px_rgba(15,35,30,0.45)] sm:p-6">
             <ShTable

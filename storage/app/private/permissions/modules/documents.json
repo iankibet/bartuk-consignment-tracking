@@ -5,7 +5,7 @@
     "description": "Files on BLs. Client logins see their own BLs' documents and upload only when an agent requests one.",
     "children": {
         "view": { "main": "summary", "roles": ["admin", "staff", "client"], "description": "See and download documents", "urls": ["download"] },
-        "upload": { "main": "upload", "roles": ["admin", "staff"] },
+        "upload": { "main": "upload", "roles": ["admin", "staff"], "urls": ["attach", "mark-provided"] },
         "request": { "main": "request-document", "roles": ["admin", "staff"], "description": "Ask the client for a document", "urls": ["cancel-request"] },
         "respond": { "main": "respond", "roles": ["client"], "description": "Upload a requested document (client logins)" },
         "delete": { "main": "destroy", "roles": ["admin", "staff"] }
