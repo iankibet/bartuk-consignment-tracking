@@ -36,6 +36,7 @@ class LoadingQueue
             ->visibleTo($user)
             ->join('bls', 'bls.id', '=', 'containers.bl_id')
             ->leftJoin('clients', 'clients.id', '=', 'bls.client_id')
+            ->whereRaw("{$route} is not null")
             ->where(function (Builder $q) use ($route): void {
                 $q->whereIn('containers.status', [ContainerStatus::AtIcd->value, ContainerStatus::AtCfs->value, ContainerStatus::ReadyToLoad->value])
                     ->orWhere(fn (Builder $q) => $q->where('containers.status', ContainerStatus::Discharged->value)->whereRaw("{$route} = 'direct'"));
@@ -55,6 +56,7 @@ class LoadingQueue
         return Container::query()
             ->join('bls', 'bls.id', '=', 'containers.bl_id')
             ->where('containers.bl_id', $blId)
+            ->whereRaw("{$route} is not null")
             ->where(function (Builder $q) use ($route): void {
                 $q->whereIn('containers.status', [ContainerStatus::AtIcd->value, ContainerStatus::AtCfs->value, ContainerStatus::ReadyToLoad->value])
                     ->orWhere(fn (Builder $q) => $q->where('containers.status', ContainerStatus::Discharged->value)->whereRaw("{$route} = 'direct'"));
@@ -70,8 +72,43 @@ class LoadingQueue
     /** Containers that may load now (ready or not yet marked). */
     public static function loadable(?User $user): Builder
     {
-        return self::onGround($user)
-            ->whereNotNull('bls.released_at')
+        return self::withClearance(self::onGround($user));
+    }
+
+    /** @return array<string, string> */
+    public static function clearanceBlockers(Container $container, User $user): array
+    {
+        $clearance = Container::query()->visibleTo($user)
+            ->join('bls', 'bls.id', '=', 'containers.bl_id')
+            ->whereKey($container->id)
+            ->select('bls.released_at', 'bls.kpa_charges_status')
+            ->selectRaw(self::unpaidKpaCountSql().' as unpaid_container_kpa')
+            ->selectRaw(self::openHoldCountSql().' as open_holds')
+            ->toBase()->first();
+
+        if (! $clearance) {
+            return ['release' => 'BL clearance could not be verified.'];
+        }
+
+        $blockers = [];
+        if (! $clearance->released_at) {
+            $blockers['release'] = 'Record all required authority releases.';
+        }
+        if ($clearance->kpa_charges_status !== 'paid' || $clearance->unpaid_container_kpa > 0) {
+            $blockers['kpa'] = $clearance->kpa_charges_status === 'not_assessed'
+                ? 'No KPA charge is recorded. Add the charge and record its payment once confirmed.'
+                : 'KPA charges are still unpaid. Record the outstanding payments once confirmed.';
+        }
+        if ($clearance->open_holds > 0) {
+            $blockers['hold'] = 'There is an open hold. Resolve it once the hold has been lifted.';
+        }
+
+        return $blockers;
+    }
+
+    private static function withClearance(Builder $query): Builder
+    {
+        return $query->whereNotNull('bls.released_at')
             ->where('bls.kpa_charges_status', 'paid')
             ->whereNotExists(self::unpaidKpaOnContainer())
             ->whereNotExists(self::openHold());

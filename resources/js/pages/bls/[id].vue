@@ -52,7 +52,7 @@ const fetchBl = async () => {
     }
 };
 
-const { load, fields, ready, shippingLineDefaults } = useBlFormOptions({ editing: true });
+const { load, fields, ready, options, shippingLineDefaults } = useBlFormOptions({ editing: true });
 onMounted(() => { fetchBl(); load(); });
 useBreadcrumbLabel(() => bl.value?.bl_number);
 
@@ -102,7 +102,9 @@ const blDetails = computed(() => [
 const routingDetails = computed(() => [
     { label: 'Vessel / voyage', value: voyage.value },
     { label: 'Shipping line', value: bl.value?.shipping_line?.name },
+    { label: 'Pickup point', value: bl.value?.pickup_location?.name },
     { label: 'Clearance route', value: clearanceRoute.value },
+    { label: 'Delivery destination', value: bl.value?.delivery_location?.name },
     { label: 'ETA', value: fmtDate(bl.value?.eta), note: bl.value?.eta_override ? 'Set on this BL' : null },
     { label: 'ATA', value: fmtDate(bl.value?.ata) },
     { label: 'Remarshalling free days', value: bl.value?.remarshalling_free_days },
@@ -126,11 +128,13 @@ const blFields = computed(() => {
     return [number, keepCurrentOption(client, bl.value?.client), keepCurrentOption(category, bl.value?.category), mode, allocated];
 });
 const routingFields = computed(() => {
-    const [voyageField, line, ...routing] = fieldsFor(
-        'voyage_id', 'shipping_line_id', 'clearance_route', 'cfs_name', 'eta_override', 'remarshalling_free_days', 'storage_free_days',
+    const [voyageField, line, delivery, ...routing] = fieldsFor(
+        'voyage_id', 'shipping_line_id', 'delivery_location_id', 'eta_override', 'remarshalling_free_days', 'storage_free_days',
     );
     const currentVoyage = bl.value?.voyage && { id: bl.value.voyage.id, name: voyage.value };
-    return [keepCurrentOption(voyageField, currentVoyage), keepCurrentOption(line, bl.value?.shipping_line), ...routing];
+    const deliveryOptions = options.value.delivery_locations ?? [];
+    const deliveryField = keepCurrentOption({ ...delivery, options: [{ id: '', name: 'No destination selected' }, ...deliveryOptions] }, bl.value?.delivery_location);
+    return [keepCurrentOption(voyageField, currentVoyage), keepCurrentOption(line, bl.value?.shipping_line), deliveryField, ...routing];
 });
 const cargoFields = computed(() => fieldsFor('consignee', 'supplier_name', 'goods_description', 'hs_code'));
 const customsFields = computed(() => fieldsFor('idf_number', 'entry_number', 'entry_lodged_at', 'delivery_order_received_at'));

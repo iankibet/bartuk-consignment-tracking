@@ -5,6 +5,7 @@ import { Clock, PackageCheck } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
+import ContainerTransportDialog from '@/components/transport/ContainerTransportDialog.vue';
 
 const userStore = useUserStore();
 const canMark = computed(() => userStore.isAllowedTo('loading_queue.update'));
@@ -24,6 +25,7 @@ const tabs = computed(() => [
 const readyOnly = ref(false);
 const queueParams = computed(() => (readyOnly.value ? { state: 'ready' } : {}));
 
+const transportTarget = ref(null);
 const queueTable = ref(null);
 const waitingTable = ref(null);
 const reloadAll = () => { queueTable.value?.reload(); waitingTable.value?.reload(); loadCounts(); };
@@ -61,8 +63,9 @@ const blockers = (row) => [
 ];
 
 // ── mark ready / loaded (bulk) ──────────────────────────────
+const markError = ref('');
 const marking = ref(null); // { status, rows }
-const markOpen = computed({ get: () => marking.value !== null, set: (o) => { if (!o) marking.value = null; } });
+const markOpen = computed({ get: () => marking.value !== null, set: (o) => { if (!o) { marking.value = null; markError.value = ''; } } });
 const markFields = [
     { name: 'occurred_at', type: 'date', withTime: true, label: 'When?', helper: 'Leave blank for now.' },
     { name: 'remarks', type: 'textarea', rows: 2, label: 'Remarks', placeholder: 'Optional, e.g. truck KCX 123A' },
@@ -72,15 +75,23 @@ const markTitle = computed(() => {
     const n = marking.value.rows.length;
     return `${marking.value.status === 'loaded' ? 'Mark loaded' : 'Mark ready for loading'}: ${n} container${n > 1 ? 's' : ''}`;
 });
-const markPayload = (data) => ({ ...data, ids: marking.value.rows.map((r) => r.id), status: marking.value.status });
+const markPayload = (data) => {
+    markError.value = '';
+    return { ...data, ids: marking.value.rows.map((r) => r.id), status: marking.value.status };
+};
+const showMarkError = (error) => {
+    const errors = error.response?.data?.errors;
+    markError.value = errors?.status?.[0] ?? errors?.ids?.[0] ?? '';
+};
 
 const multiActions = [
     { label: 'Mark ready', kind: 'ready', handler: (rows) => { marking.value = { status: 'ready_to_load', rows }; }, permission: 'loading_queue.update' },
     { label: 'Mark loaded', kind: 'loaded', handler: (rows) => { marking.value = { status: 'loaded', rows }; }, permission: 'loading_queue.update' },
 ];
 const rowActions = [
+    { label: 'Transport', kind: 'loaded', handler: (row) => { transportTarget.value = row; }, permission: 'container_transport.list' },
     { label: 'View BL', kind: 'view', link: '/bls/{bl_id}' },
-    { label: 'Mark loaded', kind: 'loaded', handler: (row) => { marking.value = { status: 'loaded', rows: [row] }; }, permission: 'loading_queue.update' },
+    { label: 'Mark loaded', kind: 'loaded', handler: (row) => { marking.value = { status: 'loaded', rows: [row] }; }, permission: 'loading_queue.update', show: (row) => row.transport?.state === 'assigned' },
 ];
 const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }];
 </script>
@@ -136,6 +147,7 @@ const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }
                             </template>
                             <template #cell-status="{ row }">
                                 <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" :class="row.status === 'ready_to_load' ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'bg-muted text-fg-muted'">{{ row.status === 'ready_to_load' ? 'Ready' : 'Cleared' }}</span>
+                                <p v-if="row.transport?.state === 'assigned'" class="mt-1 text-xs text-fg-muted">Truck assigned</p>
                             </template>
                         </ShTable>
                     </div>
@@ -173,7 +185,11 @@ const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }
         </div>
 
         <ShDialogForm v-model:open="markOpen" :title="markTitle" action="ops/loading-queue:mark" :fields="markFields" :pre-submit="markPayload"
-            :submit-label="marking?.status === 'loaded' ? 'Mark loaded' : 'Mark ready'" @success="reloadAll" />
+            :submit-label="marking?.status === 'loaded' ? 'Mark loaded' : 'Mark ready'" @error="showMarkError" @success="reloadAll">
+            <p v-if="marking?.status === 'loaded'" class="text-sm text-fg-muted">Record loading only after the containers are on their assigned trucks.</p>
+            <p v-if="markError" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ markError }}</p>
+        </ShDialogForm>
 
+        <ContainerTransportDialog v-model="transportTarget" @changed="reloadAll" />
     </section>
 </template>

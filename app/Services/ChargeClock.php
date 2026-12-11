@@ -99,9 +99,11 @@ class ChargeClock
     /** The date the free period runs from: ICD/CFS arrival, or discharge for direct clearance. */
     public static function arrivalOf(Container $container): ?CarbonInterface
     {
-        return $container->effectiveRoute() === ClearanceRoute::Direct
-            ? $container->discharged_at
-            : $container->arrived_icd_at;
+        return match ($container->clearanceRoute()) {
+            ClearanceRoute::Direct => $container->discharged_at,
+            ClearanceRoute::Icd, ClearanceRoute::Cfs => $container->arrived_icd_at,
+            null => null,
+        };
     }
 
     /** Set the container's start dates (not saved). */

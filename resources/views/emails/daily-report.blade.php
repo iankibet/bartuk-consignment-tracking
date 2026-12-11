@@ -118,7 +118,14 @@
                 @foreach ($r['containers'] as $c)
                 <tr>
                     <td style="{{ $td }}"><span style="font-family:monospace;font-weight:600;">{{ $c['number'] }}</span><br><span style="font-size:12px;color:#6b7280;">{{ $c['size'] }}</span></td>
-                    <td style="{{ $td }}">{{ $c['status'] }}<br><span style="font-size:12px;color:#6b7280;">{{ $c['location'] }}</span></td>
+                    <td style="{{ $td }}">{{ $c['status'] }}<br><span style="font-size:12px;color:#6b7280;">{{ $c['location'] }}</span>
+                        @if (($c['transport']['state'] ?? null) === 'assigned')
+                            <br>Truck assigned to {{ $c['transport']['destination'] }}
+                        @endif
+                        @if ($c['transport']['eta_at'] ?? null)
+                            <br>ETA {{ \Illuminate\Support\Carbon::parse($c['transport']['eta_at'])->format('j M, H:i') }}
+                        @endif
+                    </td>
                     <td style="{{ $td }};white-space:nowrap;">{{ $ds($c['discharged_at']) }}</td>
                     <td style="{{ $td }};white-space:nowrap;">{{ $ds($c['arrived_at']) }}</td>
                     <td style="{{ $td }};white-space:nowrap;{{ $chargeStyle[$c['remarshalling_state']] }}">{{ $ds($c['remarshalling_from']) }}@if ($c['remarshalling_state'] === 'running') · running @elseif ($c['remarshalling_state'] === 'due_soon') · soon @endif</td>

@@ -4,7 +4,7 @@
     "label": "Containers",
     "description": "Containers under each BL. Client logins only see their own BLs' containers.",
     "children": {
-        "list": { "main": "list", "roles": ["admin", "staff", "client"] },
+        "list": { "main": "list", "roles": ["admin", "staff", "client"], "urls": ["overview", "overview-filters"] },
         "create": { "main": "bulk-add", "roles": ["admin", "staff"] },
         "update": { "main": "update", "roles": ["admin", "staff"] },
         "change_status": { "main": "change-status", "roles": ["admin", "staff"] },

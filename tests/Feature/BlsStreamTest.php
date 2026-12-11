@@ -10,6 +10,7 @@ use App\Models\Container;
 use App\Models\Core\Department;
 use App\Models\Core\DepartmentPermission;
 use App\Models\ShippingLine;
+use App\Models\TransportLocation;
 use App\Models\User;
 use App\Models\Voyage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -41,6 +42,58 @@ class BlsStreamTest extends TestCase
             'bl_number' => 'INTAKE123', 'client_id' => $client->id, 'bl_category_id' => $category->id,
             'voyage_id' => null, 'cfs_name' => null,
         ]);
+    }
+
+    public function test_intake_destination_and_clearance_pickup_are_used_for_dispatch(): void
+    {
+        $staff = $this->staffToken();
+        $client = Client::factory()->create();
+        $otherClient = Client::factory()->create();
+        $category = BlCategory::query()->create(['name' => 'Vehicles']);
+        $port = TransportLocation::query()->create(['name' => 'Mombasa port', 'type' => 'port']);
+        $cfs = TransportLocation::query()->create(['name' => 'Coast CFS', 'type' => 'cfs']);
+        TransportLocation::query()->create(['name' => 'Second port', 'type' => 'port']);
+        $yard = TransportLocation::query()->create(['name' => 'Coast Yard', 'type' => 'yard']);
+        $destinationId = $this->stream('admin/transport-locations', 'save', [], $staff, [
+            'name' => 'Nakuru', 'type' => 'client_site', 'is_active' => true,
+        ])->assertOk()->json('location.id');
+        $this->assertDatabaseHas('transport_locations', ['id' => $destinationId, 'client_id' => null]);
+
+        $intake = ['bl_number' => 'ROUTING1', 'client_id' => $client->id, 'bl_category_id' => $category->id, 'mode' => 'sea'];
+        $this->stream('ops/bls', 'create', [], $staff, $intake)->assertUnprocessable()->assertJsonValidationErrors('delivery_location_id');
+        $this->stream('ops/bls', 'create', [], $staff, [...$intake, 'delivery_location_id' => $yard->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('delivery_location_id');
+        $blId = $this->stream('ops/bls', 'create', [], $staff, [...$intake, 'delivery_location_id' => $destinationId])
+            ->assertOk()->assertJsonPath('bl.clearance_route', null)->assertJsonPath('bl.delivery_location_id', $destinationId)->json('bl.id');
+
+        $otherBlId = $this->stream('ops/bls', 'create', [], $staff, [
+            ...$intake, 'bl_number' => 'ROUTING2', 'client_id' => $otherClient->id, 'delivery_location_id' => $destinationId,
+        ])->assertOk()->assertJsonPath('bl.delivery_location_id', $destinationId)->json('bl.id');
+
+        $bl = Bl::query()->findOrFail($blId);
+        $box = Container::factory()->for($bl)->create(['status' => 'discharged', 'discharged_at' => today(), 'storage_free_days' => 3]);
+        $this->assertNull($box->storage_starts_on);
+        $this->stream('ops/container-transport', 'details', [$box->id], $staff)
+            ->assertOk()->assertJsonPath('blockers.pickup_location', 'Choose the pickup point in BL Clearance.');
+
+        $this->stream('ops/clearance', 'setPickup', [], $staff, ['bl_id' => $blId, 'pickup_location_id' => $yard->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('pickup_location_id');
+        $clientToken = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => $client->id])->createToken('t')->plainTextToken;
+        $this->stream('ops/clearance', 'setPickup', [], $clientToken, ['bl_id' => $blId, 'pickup_location_id' => $port->id])->assertForbidden();
+        $this->stream('ops/bls', 'get', [$otherBlId], $clientToken)->assertNotFound();
+        $this->stream('admin/transport-locations', 'list', [], $clientToken)->assertForbidden();
+        $this->stream('ops/clearance', 'setPickup', [], $staff, ['bl_id' => $blId, 'pickup_location_id' => $cfs->id])
+            ->assertOk()->assertJsonPath('bl.clearance_route', 'cfs')->assertJsonPath('bl.cfs_name', 'Coast CFS');
+        $this->stream('ops/clearance', 'setPickup', [], $staff, ['bl_id' => $blId, 'pickup_location_id' => $port->id])
+            ->assertOk()->assertJsonPath('bl.clearance_route', 'direct')->assertJsonPath('bl.cfs_name', null);
+        $this->assertNotNull($box->fresh()->storage_starts_on);
+
+        $this->stream('ops/bls', 'get', [$blId], $clientToken)
+            ->assertOk()->assertJsonPath('bl.pickup_location.name', 'Mombasa port')->assertJsonPath('bl.delivery_location.name', 'Nakuru');
+        $this->stream('ops/container-transport', 'details', [$box->id], $staff)
+            ->assertOk()->assertJsonPath('pickup_id', $port->id)->assertJsonCount(1, 'pickups')
+            ->assertJsonPath('destination_id', $destinationId)
+            ->assertJsonPath('destinations', [['id' => $yard->id, 'name' => 'Coast Yard', 'purposes' => ['yard_transfer']], ['id' => $destinationId, 'name' => 'Nakuru', 'purposes' => ['delivery']]]);
     }
 
     public function test_voyage_choices_include_the_shipping_line_and_its_free_days(): void

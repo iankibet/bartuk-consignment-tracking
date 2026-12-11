@@ -6,6 +6,8 @@ use App\Enums\ClearanceRoute;
 use App\Enums\ContainerStatus;
 use App\Models\Bl;
 use App\Models\Container;
+use App\Services\ContainerOverview;
+use App\Services\ContainerTransport;
 use App\Support\ContainerNumber;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
@@ -35,20 +37,56 @@ class ContainersStream extends Stream
 
         return $this->visible()
             ->where('containers.bl_id', $blId)
-            ->with('bl:id,clearance_route')
+            ->with(['bl:id,clearance_route', ...Container::TRANSPORT_RELATIONS])
             ->select(['containers.*'])
             ->tableResponse(['containers.container_number', 'containers.seal_number', 'containers.size_type']);
     }
 
-    /** @return array{status: string, container: Container} */
+    #[Permission('containers.list')]
+    public function overview(): Response
+    {
+        return ContainerOverview::rows(
+            auth()->user(),
+            request()->string('tracking_status')->toString(),
+            request()->string('current_location')->toString(),
+        )->tableResponse([
+            'containers.container_number', 'containers.seal_number', 'bls.bl_number', 'clients.name',
+            'bls.cfs_name', 'arrived_site.name', 'pickup_site.name',
+        ]);
+    }
+
+    #[Permission('containers.list')]
+    public function overviewFilters(): array
+    {
+        return [
+            'status' => 'success',
+            'statuses' => ContainerOverview::statuses(),
+            'locations' => ContainerOverview::locationOptions(auth()->user()),
+        ];
+    }
+
+    /** @return array{status: string, container: Container, status_labels: array<string, string>, available_statuses: array} */
     #[Permission('containers.list')]
     public function get(?int $id = null): array
     {
         $container = $this->visible()
-            ->with(['bl:id,bl_number,clearance_route', 'statusEvents.recorder:id,name'])
+            ->with(['bl:id,bl_number,client_id,clearance_route,cfs_name', 'bl.client:id,name', 'statusEvents.recorder:id,name', ...Container::TRANSPORT_RELATIONS])
             ->findOrFail($id ?? request()->integer('id'));
 
-        return ['status' => 'success', 'container' => $container];
+        $available = auth()->user()->isAllowedTo('containers.change_status')
+            ? array_values(array_filter(
+                ContainerStatus::optionsForRoute($container->clearanceRoute()),
+                fn (array $option) => $option['value'] !== $container->status->value
+                    && ContainerTransport::allowsManualStatus($container, ContainerStatus::from($option['value'])),
+            ))
+            : [];
+
+        return [
+            'status' => 'success',
+            'container' => $container,
+            'status_labels' => array_column(ContainerStatus::options(), 'label', 'value'),
+            'available_statuses' => $available,
+        ];
     }
 
     /**
@@ -63,7 +101,7 @@ class ContainersStream extends Stream
 
         return [
             'status' => 'success',
-            'statuses' => ContainerStatus::options($bl->clearance_route),
+            'statuses' => array_values(array_filter(ContainerStatus::optionsForRoute($bl->clearance_route), fn (array $option) => $option['value'] !== ContainerStatus::Loaded->value)),
             'all_statuses' => ContainerStatus::options(),
             'sizes' => self::SIZES,
         ];
@@ -199,7 +237,7 @@ class ContainersStream extends Stream
         abort_if($containers->count() !== count(array_unique($ids)), 404, 'Some containers were not found.');
 
         $to = ContainerStatus::from($data['status']);
-        $wrongRoute = $containers->reject(fn (Container $c) => in_array($to, ContainerStatus::stepsFor($c->effectiveRoute()), true));
+        $wrongRoute = $containers->reject(fn (Container $c) => in_array($to, ContainerStatus::stepsFor($c->clearanceRoute()), true));
         if ($wrongRoute->isNotEmpty()) {
             throw ValidationException::withMessages(['status' => [
                 "{$to->label()} doesn't apply to the route of: ".$wrongRoute->pluck('container_number')->implode(', ').'.',
@@ -208,10 +246,20 @@ class ContainersStream extends Stream
 
         $occurredAt = Carbon::parse($data['occurred_at'] ?? now());
         DB::transaction(function () use ($containers, $to, $occurredAt, $data): void {
+            $containers = $this->visible()->with(['bl', 'openMovement', 'latestDeparture'])
+                ->whereKey($containers->modelKeys())->orderBy('id')->lockForUpdate()->get();
+
             foreach ($containers as $container) {
-                if ($container->status !== $to) {
-                    $container->changeStatus($to, $occurredAt, auth()->user(), $data['remarks'] ?? null);
+                if ($container->status === $to) {
+                    continue;
                 }
+                if (! ContainerTransport::allowsManualStatus($container, $to)) {
+                    $message = $to === ContainerStatus::Loaded
+                        ? 'Open Transport, assign a truck, then record loading.'
+                        : "Use Transport to update {$container->container_number}'s journey.";
+                    throw ValidationException::withMessages(['status' => $message]);
+                }
+                $container->changeStatus($to, $occurredAt, auth()->user(), $data['remarks'] ?? null);
             }
         });
 

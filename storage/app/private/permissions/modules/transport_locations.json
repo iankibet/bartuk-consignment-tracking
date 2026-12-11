@@ -1,0 +1,9 @@
+{
+    "main": "admin/transport-locations",
+    "label": "Transport locations",
+    "roles": ["admin", "staff"],
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"], "urls": ["options"] },
+        "manage": { "main": "save", "roles": ["admin", "staff"] }
+    }
+}

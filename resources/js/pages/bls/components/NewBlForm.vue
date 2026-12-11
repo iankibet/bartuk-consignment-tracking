@@ -1,14 +1,17 @@
 <script setup>
+import { useUserStore } from '@iankibetsh/sh-core';
 import { ShDialogForm } from '@iankibetsh/sh-tailwind';
 import { ChevronDown, Plus } from '@lucide/vue';
 import { defineComponent, h, ref, shallowRef, watch } from 'vue';
 import BlClientInput from './BlClientInput.vue';
+import BlDestinationInput from './BlDestinationInput.vue';
 
 const props = defineProps({
     fields: { type: Array, required: true },
     options: { type: Object, required: true },
 });
 const emit = defineEmits(['success']);
+const userStore = useUserStore();
 
 const freeDays = ['remarshalling_free_days', 'storage_free_days'];
 const details = ['voyage_id', 'shipping_line_id', 'allocated_at', 'eta_override', ...freeDays, 'notes'];
@@ -16,6 +19,7 @@ const details = ['voyage_id', 'shipping_line_id', 'allocated_at', 'eta_override'
 const showDetails = ref(false);
 const formFields = shallowRef([]);
 const addedClients = new Map();
+const addedDestinations = new Map();
 let draft = {};
 let lineFromVoyage = false;
 const freeDayOverrides = new Set();
@@ -57,16 +61,32 @@ function addClientOption({ id, name }) {
     refreshFields();
 }
 
+function addDestinationOption({ id, name }) {
+    addedDestinations.set(id, { id, name });
+    refreshFields();
+}
+
 function refreshFields() {
     const schema = new Map(props.fields.map((field) => [field.name, field]));
     const field = (name, overrides = {}) => ({ ...schema.get(name), value: draft[name] ?? schema.get(name).value, ...overrides });
+    const clients = clientOptions();
+    const locations = new Map((props.options.delivery_locations ?? []).map((location) => [location.id, location]));
+    for (const [id, location] of addedDestinations) locations.set(id, location);
+    const destinations = [...locations.values()].sort((a, b) => a.name.localeCompare(b.name));
     formFields.value = [
         field('bl_number'),
-        field('client_id', { component: BlClientInput, options: clientOptions(), props: { onClientCreated: addClientOption } }),
+        field('client_id', { component: BlClientInput, options: clients, props: { onClientCreated: addClientOption } }),
+        field('delivery_location_id', {
+            component: BlDestinationInput,
+            required: true,
+            options: destinations,
+            props: { onDestinationCreated: addDestinationOption },
+            disabled: !destinations.length,
+            helper: !destinations.length && !userStore.isAllowedTo('transport_locations.manage')
+                ? 'Ask someone with access to Transport Locations to add a delivery site.' : '',
+        }),
         field('bl_category_id', { required: true }),
         field('mode'),
-        field('clearance_route'),
-        ...(draft.clearance_route === 'cfs' ? [field('cfs_name', { required: true, helper: '' })] : []),
         { name: 'more_details', label: false, component: DetailsToggle },
         ...details.map((name) => {
             // Keep optional values in the payload when the section is collapsed.
@@ -106,8 +126,6 @@ function onFieldChanged(name, value, data) {
     } else if (name === 'shipping_line_id') {
         lineFromVoyage = false;
         applyFreeDays(lineOptions().find((line) => line.id === Number(value)));
-        refreshFields();
-    } else if (name === 'clearance_route') {
         refreshFields();
     }
 }

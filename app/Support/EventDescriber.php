@@ -30,6 +30,7 @@ class EventDescriber
             'status' => $forContainer
                 ? (ContainerStatus::tryFrom((string) $to)?->label() ?? (string) $to)
                 : (BlStatus::tryFrom((string) $to)?->label() ?? (string) $to),
+            'transport' => (string) $to,
             'authority_release' => $to
                 ? self::authority($event->from_value).' released ('.self::date($to).')'
                 : self::authority($event->from_value).' release cleared',

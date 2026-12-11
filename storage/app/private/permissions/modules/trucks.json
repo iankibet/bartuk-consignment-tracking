@@ -1,0 +1,9 @@
+{
+    "main": "admin/trucks",
+    "label": "Trucks",
+    "roles": ["admin", "staff"],
+    "children": {
+        "list": { "main": "list", "roles": ["admin", "staff"] },
+        "manage": { "main": "save", "roles": ["admin", "staff"] }
+    }
+}

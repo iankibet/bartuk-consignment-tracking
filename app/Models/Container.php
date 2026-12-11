@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ClearanceRoute;
 use App\Enums\ContainerStatus;
+use App\Enums\ContainerTripPurpose;
 use App\Models\Concerns\VisibleToClient;
 use App\Services\ChargeClock;
 use Database\Factories\ContainerFactory;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Carbon;
 
@@ -34,7 +37,11 @@ class Container extends Model
         'loaded_at', 'delivered_at', 'empty_returned_at',
     ];
 
-    protected $appends = ['status_label', 'location', 'route', 'charges'];
+    public const TRANSPORT_RELATIONS = ['latestDeparture.destination:id,name,type', 'openMovement.origin:id,name', 'openMovement.destination:id,name'];
+
+    protected $hidden = ['latestDeparture', 'openMovement'];
+
+    protected $appends = ['status_label', 'location', 'route', 'charges', 'transport'];
 
     /** @var array<string, mixed> */
     protected $attributes = ['status' => 'on_vessel'];
@@ -69,17 +76,35 @@ class Container extends Model
         return $this->morphMany(StatusEvent::class, 'subject')->latest('occurred_at')->latest('id');
     }
 
+    public function movements(): HasMany
+    {
+        return $this->hasMany(ContainerMovement::class);
+    }
+
+    public function openMovement(): HasOne
+    {
+        return $this->hasOne(ContainerMovement::class)->ofMany(['id' => 'max'], fn ($query) => $query->open());
+    }
+
+    public function latestDeparture(): HasOne
+    {
+        return $this->hasOne(ContainerMovement::class)->ofMany(['id' => 'max'], fn ($query) => $query->whereNotNull('departed_at'));
+    }
+
     /** The route that applies: the container's own, else its BL's. */
     public function effectiveRoute(): ClearanceRoute
     {
-        return ClearanceRoute::tryFrom((string) $this->clearance_route)
-            ?? $this->bl?->clearance_route
-            ?? ClearanceRoute::Icd;
+        return $this->clearanceRoute() ?? ClearanceRoute::Icd;
+    }
+
+    public function clearanceRoute(): ?ClearanceRoute
+    {
+        return ClearanceRoute::tryFrom((string) $this->clearance_route) ?? $this->bl?->clearance_route;
     }
 
     protected function route(): Attribute
     {
-        return Attribute::get(fn () => $this->effectiveRoute()->value);
+        return Attribute::get(fn () => $this->clearanceRoute()?->value);
     }
 
     /**
@@ -100,12 +125,51 @@ class Container extends Model
 
     protected function statusLabel(): Attribute
     {
-        return Attribute::get(fn () => $this->status?->label());
+        return Attribute::get(function () {
+            $movement = $this->relationLoaded('latestDeparture') ? $this->latestDeparture : null;
+            if ($movement && ! $movement->arrived_at) {
+                return $this->status === ContainerStatus::Delivered ? 'Empty return in transit' : 'In transit';
+            }
+            if ($movement?->tripPurpose() === ContainerTripPurpose::YardTransfer) {
+                return 'At storage yard';
+            }
+
+            return $this->status?->label();
+        });
     }
 
     protected function location(): Attribute
     {
-        return Attribute::get(fn () => $this->status?->location($this->effectiveRoute()));
+        return Attribute::get(function () {
+            $movement = $this->relationLoaded('latestDeparture') ? $this->latestDeparture : null;
+            if ($movement) {
+                return $movement->arrived_at ? $movement->destination->name : "On the road to {$movement->destination->name}";
+            }
+
+            if ($this->relationLoaded('openMovement') && $this->openMovement) {
+                return $this->openMovement->origin->name;
+            }
+
+            return $this->status?->location($this->effectiveRoute());
+        });
+    }
+
+    protected function transport(): Attribute
+    {
+        return Attribute::get(function () {
+            $open = $this->relationLoaded('openMovement') ? $this->openMovement : null;
+            $last = $this->relationLoaded('latestDeparture') ? $this->latestDeparture : null;
+            $movement = $open ?? $last;
+
+            return $movement ? [
+                'state' => $movement->state(),
+                'destination' => $movement->destination->name,
+                'eta_at' => $open?->eta_at?->toIso8601String(),
+                'loaded_at' => $movement->loaded_at?->toIso8601String(),
+                'departed_at' => $movement->departed_at?->toIso8601String(),
+                'arrived_at' => $movement->arrived_at?->toIso8601String(),
+            ] : null;
+        });
     }
 
     /**

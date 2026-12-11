@@ -13,7 +13,7 @@ export const statusTone = (status) => {
 // Choices for the BL form, loaded once for users who may create/edit BLs.
 export function useBlFormOptions({ editing = false } = {}) {
     const userStore = useUserStore();
-    const options = ref({ clients: [], categories: [], shipping_lines: [], voyages: [], routes: [], statuses: [] });
+    const options = ref({ clients: [], categories: [], shipping_lines: [], voyages: [], delivery_locations: [], statuses: [] });
     const ready = ref(false);
     const load = async () => {
         if (!userStore.isAllowedTo(editing ? 'bls.update' : 'bls.create')) return;
@@ -28,8 +28,7 @@ export function useBlFormOptions({ editing = false } = {}) {
         { name: 'bl_category_id', type: 'select', label: 'Category', placeholder: 'Select category', options: options.value.categories, helper: 'Sets the document checklist and available preset charges.' },
         { name: 'allocated_at', type: 'date', label: 'Allocated on', helper: 'When the client handed this BL to us.' },
         { name: 'mode', type: 'select', label: 'Mode', required: true, value: 'sea', options: [{ value: 'sea', label: 'Sea' }, { value: 'air', label: 'Air' }] },
-        { name: 'clearance_route', type: 'select', label: 'Clearance route', required: true, placeholder: 'Select clearance route', options: options.value.routes },
-        { name: 'cfs_name', label: 'CFS name', helper: 'Only for the CFS route.' },
+        { name: 'delivery_location_id', type: 'select', label: 'Delivery destination', placeholder: 'Select a delivery site' },
         { name: 'shipping_line_id', type: 'select', label: 'Shipping line', placeholder: 'Select shipping line', options: options.value.shipping_lines },
         { name: 'voyage_id', type: 'select', label: 'Vessel / voyage', placeholder: 'Select voyage', options: options.value.voyages, helper: 'ETA and ATA come from the voyage. Add new vessels under Voyages.' },
         { name: 'eta_override', type: 'date', label: 'ETA override', helper: 'Only if this BL\'s documents give a different ETA from the voyage.' },

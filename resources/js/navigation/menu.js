@@ -5,6 +5,7 @@ import {
     FileText,
     LayoutDashboard,
     Layers,
+    Container,
     Ship,
     Truck,
     Settings,
@@ -31,7 +32,13 @@ export const menuGroups = [
         items: [
             { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
             { label: 'Bills of lading', path: '/bls', icon: FileText, permission: 'bls.list' },
+            { label: 'Containers', path: '/containers', icon: Container, permission: 'containers.list' },
             { label: 'Loading queue', path: '/loading-queue', icon: Truck, permission: 'loading_queue.list' },
+            { label: 'Transport', icon: Truck, children: [
+                { label: 'Dispatch and storage', path: '/transport', permission: 'container_transport.list' },
+                { label: 'Trucks', path: '/transport/trucks', permission: 'trucks.list' },
+                { label: 'Locations', path: '/transport/locations', permission: 'transport_locations.list' },
+            ] },
             { label: 'Voyages', path: '/voyages', icon: Ship, permission: 'voyages.list' },
             { label: 'Shipping lines', path: '/shipping-lines', icon: Anchor, permission: 'shipping_lines.list' },
             { label: 'BL categories', path: '/bl-categories', icon: Layers, permission: 'bl_categories.list' },

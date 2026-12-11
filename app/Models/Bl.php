@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'bl_number', 'client_id', 'bl_category_id', 'shipping_line_id', 'voyage_id', 'mode', 'clearance_route', 'cfs_name',
-    'consignee', 'supplier_name', 'goods_description', 'hs_code', 'idf_number', 'entry_number',
+    'delivery_location_id', 'pickup_location_id', 'consignee', 'supplier_name', 'goods_description', 'hs_code', 'idf_number', 'entry_number',
     'entry_lodged_at', 'delivery_order_received_at', 'eta_override', 'remarshalling_free_days',
     'storage_free_days', 'allocated_at', 'notes', 'created_by',
 ])]
@@ -45,6 +45,16 @@ class Bl extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
+    }
+
+    public function deliveryLocation(): BelongsTo
+    {
+        return $this->belongsTo(TransportLocation::class, 'delivery_location_id');
+    }
+
+    public function pickupLocation(): BelongsTo
+    {
+        return $this->belongsTo(TransportLocation::class, 'pickup_location_id');
     }
 
     /** @return BelongsTo<BlCategory, $this> */

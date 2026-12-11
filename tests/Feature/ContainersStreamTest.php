@@ -150,11 +150,39 @@ class ContainersStreamTest extends TestCase
 
         $this->stream('ops/containers', 'list', [$mine->bl_id], $token)->assertOk()->assertJsonCount(1, 'data.data');
         $this->stream('ops/containers', 'list', [$theirs->bl_id], $token)->assertOk()->assertJsonCount(0, 'data.data');
+        $this->stream('ops/containers', 'get', [$mine->id], $token)
+            ->assertOk()->assertJsonPath('available_statuses', [])->assertJsonPath('container.bl.bl_number', $mine->bl->bl_number);
         $this->stream('ops/containers', 'get', [$theirs->id], $token)->assertNotFound();
         $this->stream('ops/containers', 'options', [$theirs->bl_id], $token)->assertNotFound();
 
         $this->stream('ops/containers', 'changeStatus', [], $token, ['ids' => [$mine->id], 'status' => 'discharged'])->assertForbidden();
         $this->stream('ops/containers', 'bulkAdd', [], $token, ['bl_id' => $mine->bl_id, 'containers' => 'CSQU3054383'])->assertForbidden();
+    }
+
+    public function test_overview_searches_across_bls_and_scopes_filter_options_to_the_client(): void
+    {
+        $first = Bl::factory()->create(['clearance_route' => 'direct']);
+        $second = Bl::factory()->create(['clearance_route' => 'cfs', 'cfs_name' => 'Coast freight station']);
+        $direct = Container::factory()->for($first)->create(['container_number' => 'CSQU3054383']);
+        $cfs = Container::factory()->for($second)->create();
+        $direct->changeStatus(ContainerStatus::Discharged, now()->subDay());
+        $cfs->changeStatus(ContainerStatus::ReadyToLoad, now());
+        $staff = $this->staffToken();
+
+        $this->stream('ops/containers', 'overview', [], $staff, ['order_by' => 'last_update_at', 'order_method' => 'desc'])
+            ->assertOk()->assertJsonCount(2, 'data.data')
+            ->assertJsonPath('data.data.0.id', $cfs->id)
+            ->assertJsonPath('data.data.0.current_location', 'Coast freight station')
+            ->assertJsonPath('data.data.0.tracking_status', 'ready_to_load');
+        $this->stream('ops/containers', 'overview', [], $staff, ['filter_value' => $first->bl_number, 'tracking_status' => 'discharged', 'current_location' => 'Mombasa port'])
+            ->assertOk()->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $direct->id);
+        $this->stream('ops/containers', 'overviewFilters', [], $staff)
+            ->assertOk()->assertJsonPath('locations', ['Coast freight station', 'Mombasa port']);
+
+        $client = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => $first->client_id])->createToken('t')->plainTextToken;
+        $this->stream('ops/containers', 'overview', [], $client)
+            ->assertOk()->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $direct->id);
+        $this->stream('ops/containers', 'overviewFilters', [], $client)->assertOk()->assertJsonPath('locations', ['Mombasa port']);
     }
 
     public function test_deleting_a_bl_clears_its_containers_and_their_history(): void

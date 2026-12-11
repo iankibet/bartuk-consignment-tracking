@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import CheckboxSelect from '@/components/CheckboxSelect.vue';
 import PageHeading from '@/components/PageHeading.vue';
 import RowActions from '@/components/RowActions.vue';
 
@@ -36,12 +37,10 @@ const fields = [
     { name: 'address', type: 'textarea', rows: 2, label: 'Address' },
     {
         name: 'report_emails',
-        type: 'suggest',
-        multiple: true,
-        allowCustom: true,
-        options: [],
+        component: CheckboxSelect,
         label: 'Daily report recipients',
-        helper: 'Type an email address and press Enter. Each one gets the daily consignment status email.',
+        props: { label: 'Daily report recipients', allowCustomEmail: true },
+        helper: 'Add an email address, then tick the recipients who should get the daily report.',
     },
     {
         name: 'is_active',

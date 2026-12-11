@@ -1,0 +1,9 @@
+{
+    "main": "ops/container-transport",
+    "label": "Container transport",
+    "roles": ["admin", "staff"],
+    "children": {
+        "list": { "main": "dispatch", "roles": ["admin", "staff"], "urls": ["storage", "yards", "details"] },
+        "manage": { "main": "assign", "roles": ["admin", "staff"], "urls": ["update", "load", "depart", "arrive", "handover", "cancel"] }
+    }
+}

@@ -1,9 +1,12 @@
 <script setup>
 import { shApis, useUserStore } from '@iankibetsh/sh-core';
-import { ShDialog, ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
-import { LoaderCircle, Plus } from '@lucide/vue';
-import { computed, onMounted, ref } from 'vue';
+import { ShDialogForm, ShPopupLink, ShTable, usePopups } from '@iankibetsh/sh-tailwind';
+import { Plus } from '@lucide/vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import RowActions from '@/components/RowActions.vue';
+import ContainerTransportDialog from '@/components/transport/ContainerTransportDialog.vue';
+import { containerStatusFields } from '@/lib/containerStatusFields';
+import { formatTransportTime } from '@/lib/transportTime';
 
 // Containers of one BL: list, bulk add (paste), bulk/single status change,
 // edit (incl. correcting dates) and per-container history.
@@ -15,20 +18,19 @@ const emit = defineEmits(['changed']);
 const userStore = useUserStore();
 const can = (slug) => userStore.isAllowedTo(slug);
 
-const options = ref({ statuses: [], all_statuses: [], sizes: [] });
+const options = ref({ statuses: [], sizes: [] });
 onMounted(async () => {
     const { data } = await shApis.doPost('ops/containers:options', { params: [props.bl.id] });
     options.value = data;
 });
-const statusLabel = (value) => options.value.all_statuses.find((s) => s.value === value)?.label ?? value;
 
+const transportTarget = ref(null);
 const table = ref(null);
 const reload = () => table.value?.reload();
 const changed = () => { reload(); emit('changed'); };
 const params = computed(() => ({ bl_id: props.bl.id }));
 
 const fmt = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—');
-const fmtDateTime = (d) => (d ? new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const arrivalLabel = computed(() => (props.bl.clearance_route === 'cfs' ? 'At CFS' : 'At ICD'));
 
 const columns = computed(() => [
@@ -76,11 +78,7 @@ const addFields = computed(() => [
 // ── status change (one or many) ─────────────────────────────
 const statusTargets = ref([]);
 const statusOpen = computed({ get: () => statusTargets.value.length > 0, set: (open) => { if (!open) statusTargets.value = []; } });
-const statusFields = computed(() => [
-    { name: 'status', type: 'select', label: 'New status', required: true, options: options.value.statuses },
-    { name: 'occurred_at', type: 'date', withTime: true, label: 'When did it happen?', helper: 'Also sets the matching date (e.g. discharged on). Leave blank for now.' },
-    { name: 'remarks', type: 'textarea', rows: 2, label: 'Remarks', placeholder: 'Optional. Shown in the history.' },
-]);
+const statusFields = computed(() => containerStatusFields(options.value.statuses));
 const statusTitle = computed(() => (statusTargets.value.length === 1
     ? `Update ${statusTargets.value[0].container_number}`
     : `Update ${statusTargets.value.length} containers`));
@@ -105,26 +103,13 @@ const editFields = computed(() => [
     { name: 'notes', type: 'textarea', rows: 2, label: 'Notes' },
 ]);
 
-// ── history ─────────────────────────────────────────────────
-const history = ref(null);
-const historyOpen = computed({ get: () => history.value !== null, set: (open) => { if (!open) history.value = null; } });
-const openHistory = async (row) => {
-    history.value = { container_number: row.container_number, events: null };
-    const { data } = await shApis.doPost('ops/containers:get', { params: [row.id] });
-    history.value = { container_number: row.container_number, events: data.container.status_events };
-};
-const DATE_LABELS = {
-    discharged_at: 'Discharge date', railed_at: 'Railed date', arrived_icd_at: 'Arrival date', ready_for_loading_at: 'Ready date',
-    loaded_at: 'Loaded date', delivered_at: 'Delivery date', empty_returned_at: 'Empty return date',
-};
-const describe = (event) => (event.field === 'status'
-    ? statusLabel(event.to_value)
-    : `${DATE_LABELS[event.field] ?? event.field} changed: ${fmt(event.from_value)} → ${fmt(event.to_value)}`);
+const stop = usePopups().onClosed(({ name }) => { if (name === 'ContainerDetails') changed(); });
+onBeforeUnmount(stop);
 
 const actions = [
+    { label: 'Transport', kind: 'loaded', handler: (row) => { transportTarget.value = row; }, permission: 'container_transport.list' },
     { label: 'Update status', kind: 'status', handler: (row) => { statusTargets.value = [row]; }, permission: 'containers.change_status' },
     { label: 'Edit', kind: 'edit', handler: (row) => { editing.value = row; }, permission: 'containers.update' },
-    { label: 'History', kind: 'history', handler: openHistory },
     {
         label: 'Remove',
         kind: 'delete',
@@ -174,10 +159,22 @@ const multiActions = [
                 empty-message="No containers on this BL yet."
                 :cache="false"
             >
-                <template #actions="{ row }"><RowActions :row="row" :actions="actions" :reload="changed" /></template>
-                <template #cell-container_number="{ row }"><span class="font-mono font-semibold text-fg">{{ row.container_number }}</span></template>
+                <template #actions="{ row }">
+                    <ShPopupLink comp="ContainerDetails" type="drawer" size="xl" title="Container details" :props="{ id: row.id }"
+                        class="inline-flex rounded-lg px-2.5 py-1.5 text-sm font-semibold text-primary-strong hover:bg-primary-soft" @click.stop>Details</ShPopupLink>
+                    <RowActions :row="row" :actions="actions" :reload="changed" />
+                </template>
+                <template #cell-container_number="{ row }">
+                    <ShPopupLink comp="ContainerDetails" type="drawer" size="xl" title="Container details" :props="{ id: row.id }"
+                        class="font-mono font-semibold text-fg hover:text-primary-strong hover:underline" @click.stop>{{ row.container_number }}</ShPopupLink>
+                </template>
                 <template #cell-status="{ row }">
                     <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" :class="tone(row.status)">{{ row.status_label }}</span>
+                </template>
+                <template #cell-location="{ row }">
+                    <p>{{ row.location }}</p>
+                    <p v-if="row.transport?.state === 'assigned'" class="text-xs text-fg-muted">{{ row.transport.loaded_at ? 'Loaded · awaiting departure for' : 'Truck assigned to' }} {{ row.transport.destination }}</p>
+                    <p v-if="row.transport?.eta_at" class="text-xs text-fg-muted">ETA {{ formatTransportTime(row.transport.eta_at) }} EAT</p>
                 </template>
                 <template #cell-discharged_at="{ row }">{{ fmt(row.discharged_at) }}</template>
                 <template #cell-arrived_icd_at="{ row }">{{ fmt(row.arrived_icd_at) }}</template>
@@ -215,16 +212,6 @@ const multiActions = [
             @success="reload"
         />
 
-        <ShDialog v-model:open="historyOpen" :title="`History · ${history?.container_number ?? ''}`">
-            <div v-if="!history?.events" class="grid place-items-center py-10 text-fg-muted"><LoaderCircle :size="22" class="animate-spin" /></div>
-            <ol v-else class="space-y-4 border-l border-line pl-5">
-                <li v-for="event in history.events" :key="event.id" class="relative">
-                    <span class="absolute -left-[1.6rem] top-1 size-2.5 rounded-full bg-primary" />
-                    <p class="text-sm font-semibold text-fg">{{ describe(event) }}</p>
-                    <p class="text-xs text-fg-subtle">{{ fmtDateTime(event.occurred_at) }}<template v-if="event.recorder"> · {{ event.recorder.name }}</template></p>
-                    <p v-if="event.remarks" class="mt-1 text-sm text-fg-muted">{{ event.remarks }}</p>
-                </li>
-            </ol>
-        </ShDialog>
+        <ContainerTransportDialog v-model="transportTarget" @changed="changed" />
     </div>
 </template>

@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 import { ShTailwind, tokenTheme } from '@iankibetsh/sh-tailwind';
 import App from './App.vue';
+import ContainerDetails from '@/components/containers/ContainerDetails.vue';
 import router from './router';
 
 const app = createApp(App);
@@ -49,6 +50,7 @@ app.use(ShTailwind, {
     popups: {
         AccessLogDetails: () => import('@/pages/(admin)/access-logs/components/AccessLogDetails.vue'),
         BlCategory: () => import('@/pages/(admin)/bl-categories/components/CategoryPanel.vue'),
+        ContainerDetails,
     },
 });
 app.use(router);

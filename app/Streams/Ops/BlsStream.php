@@ -4,12 +4,14 @@ namespace App\Streams\Ops;
 
 use App\Enums\BlStatus;
 use App\Enums\ClearanceRoute;
+use App\Enums\TransportLocationType;
 use App\Models\Bl;
 use App\Models\BlCategory;
 use App\Models\Client;
 use App\Models\Container;
 use App\Models\ShippingLine;
 use App\Models\StatusEvent;
+use App\Models\TransportLocation;
 use App\Models\Voyage;
 use App\Services\ChargeClock;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
@@ -22,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Bills of lading. Staff and admins manage them; client logins can list and
@@ -61,7 +64,7 @@ class BlsStream extends Stream
     public function get(?int $id = null): array
     {
         $bl = $this->visible()
-            ->with(['client:id,name', 'category:id,name', 'shippingLine:id,name', 'voyage', 'statusEvents.recorder:id,name'])
+            ->with(['client:id,name', 'deliveryLocation:id,name', 'pickupLocation:id,name', 'category:id,name', 'shippingLine:id,name', 'voyage', 'statusEvents.recorder:id,name'])
             ->when(Gate::allows('containers.list'), fn (Builder $query) => $query->withCount('containers'))
             ->when(Gate::allows('clearance.view'), fn (Builder $query) => $query->withCount([
                 'issues as open_holds_count' => fn (Builder $issues) => $issues->where('status', 'open')->where('kind', 'hold'),
@@ -107,6 +110,9 @@ class BlsStream extends Stream
                     'name' => $v->label().($v->eta ? ' · ETA '.$v->eta->format('j M Y') : ''),
                     'shipping_line' => $v->shippingLine,
                 ]),
+            'delivery_locations' => TransportLocation::query()
+                ->withRoles(TransportLocationType::ClientSite)->where('is_active', true)
+                ->orderBy('name')->get(['id', 'name']),
             'routes' => ClearanceRoute::options(),
             'statuses' => BlStatus::options(),
         ];
@@ -117,7 +123,7 @@ class BlsStream extends Stream
     public function create(): array
     {
         $bl = new Bl(['created_by' => auth()->id()]);
-        $bl->fill($this->validated($bl))->save();
+        DB::transaction(fn () => $bl->fill($this->validated($bl))->save());
         $bl->statusEvents()->create([
             'field' => 'status', 'from_value' => null, 'to_value' => $bl->status->value,
             'occurred_at' => now(), 'recorded_by' => auth()->id(), 'remarks' => 'BL added',
@@ -133,7 +139,11 @@ class BlsStream extends Stream
     {
         $bl = DB::transaction(function () use ($id): Bl {
             $bl = $this->visible()->lockForUpdate()->findOrFail($id ?? request()->integer('id'));
-            $bl->fill($this->validated($bl))->save();
+            $bl->fill($this->validated($bl));
+            if ($bl->isDirty('client_id') && $bl->containers()->visibleTo(auth()->user())->whereHas('movements')->exists()) {
+                throw ValidationException::withMessages(['client_id' => 'The client cannot be changed after transport has been recorded.']);
+            }
+            $bl->save();
 
             // The BL's free days and route feed its containers' charge start dates.
             if ($bl->wasChanged(['remarshalling_free_days', 'storage_free_days', 'clearance_route'])) {
@@ -210,7 +220,8 @@ class BlsStream extends Stream
             'shipping_line_id' => ['nullable', 'integer', Rule::exists('shipping_lines', 'id')],
             'voyage_id' => ['nullable', 'integer', Rule::exists('voyages', 'id')],
             'mode' => [...$required, Rule::in(['sea', 'air'])],
-            'clearance_route' => [...$required, Rule::enum(ClearanceRoute::class)],
+            'delivery_location_id' => [Rule::requiredIf(! $bl->exists && ! request()->filled('clearance_route')), 'nullable', 'integer'],
+            'clearance_route' => ['sometimes', 'required', Rule::enum(ClearanceRoute::class)],
             'cfs_name' => [Rule::requiredIf($needsCfsName), 'nullable', 'string', 'max:255'],
             'consignee' => ['nullable', 'string', 'max:255'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
@@ -227,8 +238,30 @@ class BlsStream extends Stream
             'notes' => ['nullable', 'string', 'max:5000'],
         ], [
             'bl_category_id.required' => 'Select a BL category.',
+            'delivery_location_id.required' => 'Select a delivery destination.',
             'cfs_name.required' => 'Name the CFS the cargo is going to.',
         ]);
+
+        if (isset($data['delivery_location_id'])) {
+            $site = TransportLocation::query()
+                ->withRoles(TransportLocationType::ClientSite)
+                ->where('is_active', true)->lockForUpdate()->find($data['delivery_location_id']);
+            if (! $site) {
+                throw ValidationException::withMessages(['delivery_location_id' => 'Select an active delivery site.']);
+            }
+        }
+
+        if (! $bl->exists) {
+            $data['clearance_route'] ??= null;
+        }
+        if ($routingSubmitted && $bl->pickup_location_id) {
+            if ($route !== $bl->clearance_route?->value || (array_key_exists('cfs_name', $data) && $data['cfs_name'] !== $bl->cfs_name)) {
+                throw ValidationException::withMessages(['clearance_route' => 'Change the pickup point in Clearance to update the route.']);
+            }
+            unset($data['clearance_route'], $data['cfs_name']);
+
+            return $data;
+        }
 
         if ($routingSubmitted && $route !== ClearanceRoute::Cfs->value) {
             $data['cfs_name'] = null;

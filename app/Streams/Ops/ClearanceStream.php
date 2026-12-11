@@ -3,11 +3,15 @@
 namespace App\Streams\Ops;
 
 use App\Enums\Authority;
+use App\Enums\ClearanceRoute;
+use App\Enums\TransportLocationType;
 use App\Models\AuthorityRelease;
 use App\Models\Bl;
 use App\Models\BlCharge;
 use App\Models\ChargeTemplate;
 use App\Models\Issue;
+use App\Models\TransportLocation;
+use App\Services\ChargeClock;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
 use Iankibet\Streamline\Stream;
@@ -16,6 +20,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Clearance on a BL: required authority releases, charges (KPA and others)
@@ -39,6 +44,11 @@ class ClearanceStream extends Stream
         return [
             'status' => 'success',
             'released_at' => $bl->released_at?->toDateString(),
+            'pickup_location' => $bl->pickupLocation?->only(['id', 'name']),
+            'clearance_route_label' => $bl->clearance_route_label,
+            'pickup_key' => $bl->pickup_location_id && $bl->clearance_route
+                ? $bl->pickup_location_id.':'.($bl->clearance_route === ClearanceRoute::Direct ? 'port' : $bl->clearance_route->value)
+                : null,
             'kpa_charges_status' => $bl->kpa_charges_status,
             'kpa_totals' => $kpa->groupBy('currency')->map(fn ($rows) => [
                 'assessed' => round((float) $rows->sum('amount'), 2),
@@ -48,6 +58,18 @@ class ClearanceStream extends Stream
             'open_issues' => $bl->issues()->where('status', 'open')->count(),
             'open_holds' => $bl->issues()->where('status', 'open')->where('kind', 'hold')->count(),
             'options' => [
+                'pickups' => auth()->user()->isAllowedTo('clearance.releases')
+                    ? TransportLocation::query()->clearancePickups()
+                        ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $bl->pickup_location_id))
+                        ->orderBy('name')->get(['id', 'name', 'roles'])
+                        ->flatMap(fn (TransportLocation $pickup) => collect($pickup->roles)
+                            ->map(fn (string $role) => TransportLocationType::from($role))
+                            ->filter(fn (TransportLocationType $role) => $role->clearanceRoute() !== null)
+                            ->map(fn (TransportLocationType $role) => [
+                                'value' => $pickup->id.':'.$role->value,
+                                'label' => $pickup->name.' · '.$role->label(),
+                            ]))->values()
+                    : [],
                 'authorities' => Authority::options(),
                 'payees' => collect(BlCharge::PAYEES)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
                 'kinds' => collect(Issue::KINDS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
@@ -61,6 +83,62 @@ class ClearanceStream extends Stream
                     ->map(fn ($c) => ['id' => $c->id, 'name' => $c->container_number]),
             ],
         ];
+    }
+
+    #[Permission('clearance.releases')]
+    public function setPickup(): array
+    {
+        $data = Validator::validate(request()->all(), [
+            'bl_id' => ['required', 'integer'],
+            'pickup_location_id' => ['required', 'integer'],
+            'pickup_role' => ['nullable', Rule::enum(TransportLocationType::class)],
+        ]);
+
+        $bl = DB::transaction(function () use ($data): Bl {
+            $user = auth()->user();
+            $bl = Bl::query()->visibleTo($user)->lockForUpdate()->findOrFail($data['bl_id']);
+            $pickup = TransportLocation::query()->clearancePickups()
+                ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $bl->pickup_location_id))
+                ->lockForUpdate()->find($data['pickup_location_id']);
+
+            if (! $pickup) {
+                throw ValidationException::withMessages(['pickup_location_id' => 'Select an active port, ICD, or CFS.']);
+            }
+
+            $roles = collect($pickup->roles)->map(fn (string $role) => TransportLocationType::from($role))
+                ->filter(fn (TransportLocationType $role) => $role->clearanceRoute() !== null);
+            $selected = isset($data['pickup_role']) ? TransportLocationType::from($data['pickup_role']) : null;
+            $selected ??= $roles->count() === 1 ? $roles->first() : null;
+            if (! $selected || ! $roles->containsStrict($selected)) {
+                throw ValidationException::withMessages(['pickup_location_id' => 'Choose which clearance role applies at this pickup point.']);
+            }
+            $route = $selected->clearanceRoute();
+            $inheriting = $bl->containers()->visibleTo($user)->whereNull('clearance_route');
+            if ($route !== $bl->clearance_route && (clone $inheriting)->whereHas('movements')->exists()) {
+                throw ValidationException::withMessages(['pickup_location_id' => 'Choose a pickup on the existing route. Transport has already been recorded on this BL.']);
+            }
+
+            $bl->update([
+                'pickup_location_id' => $pickup->id,
+                'clearance_route' => $route,
+                'cfs_name' => $route === ClearanceRoute::Cfs ? $pickup->name : null,
+            ]);
+
+            if ($bl->wasChanged('clearance_route')) {
+                $clock = ChargeClock::current();
+                foreach ($inheriting->get() as $container) {
+                    $container->setRelation('bl', $bl);
+                    $clock->apply($container);
+                    $container->saveQuietly();
+                }
+            }
+
+            ShRepository::storeLog('bl_pickup_set', "Set pickup to {$pickup->name} for BL {$bl->bl_number}", $bl);
+
+            return $bl;
+        }, attempts: 3);
+
+        return ['status' => 'success', 'bl' => $bl];
     }
 
     // ── authority releases ───────────────────────────────────────────

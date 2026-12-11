@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Enums\ContainerStatus;
 use App\Models\Bl;
 use App\Models\Container;
+use App\Models\TransportLocation;
+use App\Models\Truck;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -106,6 +108,15 @@ class LoadingQueueTest extends TestCase
         // not cleared: refused
         $this->stream('mark', ['ids' => [$waitingBox->id], 'status' => 'ready_to_load'])->assertStatus(422);
 
+        $this->stream('mark', ['ids' => [$second->id], 'status' => 'loaded'])
+            ->assertUnprocessable()->assertJsonValidationErrors('status');
+
+        $pickup = TransportLocation::query()->create(['name' => 'ICD', 'type' => 'icd']);
+        $yard = TransportLocation::query()->create(['name' => 'Yard', 'type' => 'yard']);
+        $truck = Truck::query()->create(['registration' => 'KDN123A', 'transporter' => 'Carrier']);
+        $assignment = ['origin_id' => $pickup->id, 'destination_id' => $yard->id, 'truck_id' => $truck->id];
+        $second->movements()->create($assignment);
+
         // the order is guidance: #2 can load before #1, without a prompt or note
         $this->stream('mark', ['ids' => [$second->id], 'status' => 'loaded', 'occurred_at' => '2026-12-01 08:00'])->assertOk();
         $second->refresh();
@@ -114,6 +125,7 @@ class LoadingQueueTest extends TestCase
         $this->assertNull($second->statusEvents()->where('to_value', 'loaded')->firstOrFail()->remarks);
 
         // loaded boxes leave the queue
+        $first->movements()->create($assignment);
         $this->stream('mark', ['ids' => [$first->id], 'status' => 'loaded'])->assertOk();
         $this->assertSame([], $this->stream('queue')->json('data.data'));
     }

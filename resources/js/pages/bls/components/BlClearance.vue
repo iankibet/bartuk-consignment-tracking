@@ -4,6 +4,7 @@ import { ShDialogForm, ShTable } from '@iankibetsh/sh-tailwind';
 import { CircleAlert, CircleCheck, Clock, ListChecks, Pencil, Plus } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { withData } from '@/lib/formDefaults';
+import CheckboxSelect from '@/components/CheckboxSelect.vue';
 import RowActions from '@/components/RowActions.vue';
 
 // Clearance on one BL: required authority releases, charges (KPA and
@@ -33,15 +34,30 @@ const KPA_TONES = {
     paid: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
 };
 
+const pickupOptions = computed(() => summary.value?.options.pickups ?? []);
+const pickupFields = computed(() => [{
+    name: 'pickup_location_id',
+    type: 'select',
+    label: 'Pickup point',
+    required: true,
+    options: pickupOptions.value,
+    value: summary.value?.pickup_key ?? null,
+    helper: 'The pickup point sets the clearance route.',
+}]);
+
+const pickupPayload = (data) => {
+    const [id, role] = String(data.pickup_location_id ?? '').split(':');
+    return { bl_id: props.bl.id, pickup_location_id: id, pickup_role: role };
+};
+
 // ── releases ────────────────────────────────────────────────
 const releasedCount = computed(() => summary.value?.releases.filter((r) => r.released_at).length ?? 0);
 const authorityFields = computed(() => [{
     name: 'authorities',
-    type: 'suggest',
-    multiple: true,
+    component: CheckboxSelect,
     label: 'Authorities that must release this BL',
     value: summary.value?.releases.map((r) => r.authority) ?? [],
-    options: summary.value?.options.authorities ?? [],
+    props: { label: 'Authorities that must release this BL', options: summary.value?.options.authorities ?? [] },
     helper: 'Depends on the goods. Removing one deletes what was recorded for it.',
 }]);
 const recording = ref(null);
@@ -146,6 +162,24 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
 
 <template>
     <div class="space-y-6">
+        <section v-if="summary" class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+            <div>
+                <h2 class="font-semibold text-fg">Pickup point</h2>
+                <p class="mt-1 text-sm text-fg-muted">
+                    {{ summary.pickup_location?.name ?? 'No pickup point selected' }}
+                    <template v-if="summary.clearance_route_label"> · {{ summary.clearance_route_label }}</template>
+                </p>
+            </div>
+            <ShDialogForm v-if="can('clearance.releases') && pickupOptions.length"
+                title="Choose pickup point" action="ops/clearance:setPickup" :fields="pickupFields"
+                :pre-submit="pickupPayload" submit-label="Save pickup" success-message="Pickup point saved"
+                :btn-class="btn" @success="changed">
+                <template #trigger>{{ summary.pickup_location ? 'Change pickup' : 'Choose pickup' }}</template>
+            </ShDialogForm>
+            <RouterLink v-else-if="can('clearance.releases') && can('transport_locations.list')" to="/transport/locations"
+                class="text-sm font-semibold text-primary-strong hover:underline">Add a port, ICD, or CFS</RouterLink>
+        </section>
+
         <!-- at a glance -->
         <div v-if="summary" class="grid gap-3 sm:grid-cols-3">
             <div class="rounded-2xl border border-line bg-surface px-5 py-4">

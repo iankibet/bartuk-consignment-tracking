@@ -4,6 +4,7 @@ namespace App\Streams\Ops;
 
 use App\Enums\ContainerStatus;
 use App\Models\Container;
+use App\Services\ContainerTransport;
 use App\Services\LoadingQueue;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
@@ -14,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The loading queue (cleared containers, numbered by arrival per BL) and the
@@ -54,8 +56,8 @@ class LoadingQueueStream extends Stream
     }
 
     /**
-     * Mark containers ready for loading or loaded, in any order. Only
-     * cleared containers qualify.
+     * Record readiness for cleared containers, or loading once a truck is assigned.
+     * FIFO position is advisory.
      *
      * @return array{status: string, updated: int, message: string}
      */
@@ -72,23 +74,26 @@ class LoadingQueueStream extends Stream
 
         $user = auth()->user();
         $ids = array_values(array_unique($data['ids']));
-        $inQueue = LoadingQueue::loadable($user)->whereIn('containers.id', $ids)->pluck('containers.id')->all();
-        if ($missing = array_diff($ids, $inQueue)) {
-            $numbers = Container::query()->whereIn('id', $missing)->pluck('container_number')->implode(', ');
-            abort(422, "Not cleared for loading: {$numbers}.");
-        }
-
         $to = ContainerStatus::from($data['status']);
         $occurredAt = Carbon::parse($data['occurred_at'] ?? now());
         $remarks = $data['remarks'] ?? null;
 
-        $containers = Container::query()->with('bl')->whereIn('id', $ids)->get();
-        DB::transaction(function () use ($containers, $to, $occurredAt, $user, $remarks): void {
+        $containers = DB::transaction(function () use ($ids, $to, $occurredAt, $user, $remarks) {
+            $containers = Container::query()->visibleTo($user)->with(['bl', 'openMovement', 'latestDeparture'])->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
+            $inQueue = LoadingQueue::loadable($user)->whereIn('containers.id', $ids)->pluck('containers.id')->all();
+            if ($missing = array_diff($ids, $inQueue)) {
+                $numbers = $containers->whereIn('id', $missing)->pluck('container_number')->implode(', ');
+                throw ValidationException::withMessages(['ids' => "Not cleared for loading: {$numbers}."]);
+            }
             foreach ($containers as $container) {
-                if ($container->status !== $to) {
+                if ($to === ContainerStatus::Loaded) {
+                    ContainerTransport::load($container, $container->openMovement, $occurredAt, $user, $remarks);
+                } elseif ($container->status !== $to) {
                     $container->changeStatus($to, $occurredAt, $user, $remarks);
                 }
             }
+
+            return $containers;
         });
 
         $count = $containers->count();
@@ -119,7 +124,7 @@ class LoadingQueueStream extends Stream
         }
 
         return $query->orderBy('containers.arrived_on')->orderBy('containers.id')
-            ->with('bl:id,clearance_route,remarshalling_free_days,storage_free_days')
+            ->with(['bl:id,clearance_route,remarshalling_free_days,storage_free_days', ...Container::TRANSPORT_RELATIONS])
             ->tableResponse(['containers.container_number', 'containers.bl_number', 'containers.client']);
     }
 }

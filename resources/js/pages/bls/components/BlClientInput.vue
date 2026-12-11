@@ -37,6 +37,6 @@ function clientCreated({ client }) {
         btn-class="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-primary-strong hover:underline"
         @success="clientCreated"
     >
-        <template #trigger><Plus :size="16" aria-hidden="true" /> New client</template>
+        <template #trigger><Plus :size="16" aria-hidden="true" /> Add client</template>
     </ShDialogForm>
 </template>

@@ -74,13 +74,22 @@ enum ContainerStatus: string
     }
 
     /** @return array<int, self> the steps for a clearance route, in order */
-    public static function stepsFor(ClearanceRoute $route): array
+    public static function stepsFor(?ClearanceRoute $route): array
     {
+        if ($route === null) {
+            return [self::OnVessel, self::Discharged];
+        }
+
         return array_values(array_filter(self::cases(), fn (self $s) => match ($s) {
             self::RailedToIcd, self::AtIcd => $route === ClearanceRoute::Icd,
             self::AtCfs => $route === ClearanceRoute::Cfs,
             default => true,
         }));
+    }
+
+    public static function optionsForRoute(?ClearanceRoute $route): array
+    {
+        return array_map(fn (self $status) => ['value' => $status->value, 'label' => $status->label()], self::stepsFor($route));
     }
 
     /** @return array<int, array{value: string, label: string}> */

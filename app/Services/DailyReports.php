@@ -47,7 +47,7 @@ class DailyReports
         $previous = $bl->hasMany(DailyReport::class)->getQuery()->where('status', 'sent')->where('sent_at', '<', $asOf)->latest('sent_at')->first();
         $since = $previous?->sent_at ?? $asOf->copy()->subDay();
 
-        $containers = $bl->containers()->orderBy('container_number')->get()->each->setRelation('bl', $bl);
+        $containers = $bl->containers()->with(Container::TRANSPORT_RELATIONS)->orderBy('container_number')->get()->each->setRelation('bl', $bl);
         $kpa = $bl->charges->where('authority', 'kpa');
         $types = $bl->bl_category_id
             ? DocumentType::query()->where('bl_category_id', $bl->bl_category_id)->where('is_active', true)->where('is_required', true)->orderBy('sort')->get()
@@ -79,6 +79,7 @@ class DailyReports
                 'size' => $c->size_type,
                 'status' => $c->status_label,
                 'location' => $c->location,
+                'transport' => $c->transport,
                 'discharged_at' => $c->discharged_at?->toDateString(),
                 'arrived_at' => $c->arrived_icd_at?->toDateString(),
                 'remarshalling_from' => $c->remarshalling_starts_on?->toDateString(),
