@@ -110,6 +110,41 @@ class ClearanceStreamTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors(['container_id']);
     }
 
+    public function test_staff_can_mark_a_charge_paid_without_editing_its_details(): void
+    {
+        $bl = Bl::factory()->create();
+        $container = Container::factory()->for($bl)->create();
+        $token = $this->staffToken();
+        $id = $this->stream('ops/clearance', 'saveCharge', [], $token, [
+            'bl_id' => $bl->id, 'container_id' => $container->id, 'authority' => 'kpa',
+            'description' => 'Wharfage', 'amount' => 125000, 'currency' => 'KES', 'status' => 'assessed',
+        ])->assertOk()->json('charge.id');
+
+        $clientToken = User::factory()->create(['role' => User::ROLE_CLIENT, 'client_id' => $bl->client_id])->createToken('t')->plainTextToken;
+        $today = now()->toDateString();
+        $this->stream('ops/clearance', 'markChargePaid', [], $clientToken, ['id' => $id, 'paid_at' => $today])->assertForbidden();
+        $this->stream('ops/clearance', 'markChargePaid', [], $token, ['id' => $id])
+            ->assertUnprocessable()->assertJsonValidationErrors(['paid_at']);
+        $this->stream('ops/clearance', 'markChargePaid', [], $token, ['id' => $id, 'paid_at' => now()->addDay()->toDateString()])
+            ->assertUnprocessable()->assertJsonValidationErrors(['paid_at']);
+        $this->assertSame('assessed', $bl->fresh()->kpa_charges_status);
+
+        $this->stream('ops/clearance', 'markChargePaid', [], $token, [
+            'id' => $id, 'paid_at' => $today, 'receipt_number' => 'KPA-991', 'amount' => 1,
+        ])->assertOk()
+            ->assertJsonPath('charge.status', 'paid')
+            ->assertJsonPath('charge.amount', '125000.00')
+            ->assertJsonPath('charge.container_id', $container->id)
+            ->assertJsonPath('charge.paid_at', $today)
+            ->assertJsonPath('charge.receipt_number', 'KPA-991');
+        $this->assertSame('paid', $bl->fresh()->kpa_charges_status);
+
+        $this->stream('ops/clearance', 'markChargePaid', [], $token, [
+            'id' => $id, 'paid_at' => now()->subDay()->toDateString(), 'receipt_number' => 'KPA-992',
+        ])->assertOk()->assertJsonPath('charge.paid_at', $today)->assertJsonPath('charge.receipt_number', 'KPA-991');
+        $this->assertSame(1, $bl->statusEvents()->where('field', 'kpa_charges_status')->where('to_value', 'paid')->count());
+    }
+
     public function test_issues_are_raised_resolved_and_reopened_with_history(): void
     {
         $bl = Bl::factory()->create();

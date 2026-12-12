@@ -249,7 +249,11 @@ class ClearanceStream extends Stream
             $data['paid_at'] = null;
         }
 
-        DB::transaction(function () use ($charge, $bl, $data): void {
+        $charge = DB::transaction(function () use ($charge, $bl, $data): BlCharge {
+            $bl = $this->bl($bl->id, lock: true);
+            if ($charge->exists) {
+                $charge = $bl->charges()->findOrFail($charge->id);
+            }
             // a new charge typed on a BL with a category is kept as one of the
             // category's presets, so it is in the list next time (an existing
             // preset's default amount is left alone)
@@ -261,10 +265,42 @@ class ClearanceStream extends Stream
             }
             $charge->fill([...$data, 'bl_id' => $bl->id, 'recorded_by' => auth()->id()])->save();
             $bl->refreshClearance(auth()->user());
+
+            return $charge;
         });
         ShRepository::storeLog('bl_charge_saved', "Saved charge \"{$charge->description}\" on BL {$bl->bl_number}", $bl);
 
         return ['status' => 'success', 'charge' => $charge->fresh()];
+    }
+
+    /** @return array{status: string, charge: BlCharge} */
+    #[Permission('clearance.charges')]
+    public function markChargePaid(): array
+    {
+        $data = Validator::validate(request()->all(), [
+            'id' => ['required', 'integer'],
+            'paid_at' => ['required', 'date', 'before_or_equal:today'],
+            'receipt_number' => ['nullable', 'string', 'max:100'],
+        ], ['paid_at.required' => 'When was it paid?']);
+        $id = $data['id'];
+        unset($data['id']);
+        $blId = BlCharge::query()->findOrFail($id)->bl_id;
+
+        $charge = DB::transaction(function () use ($blId, $id, $data): BlCharge {
+            $bl = $this->bl($blId, lock: true);
+            $charge = $bl->charges()->findOrFail($id);
+            if ($charge->status === 'paid') {
+                return $charge;
+            }
+
+            $charge->update([...$data, 'status' => 'paid', 'recorded_by' => auth()->id()]);
+            $bl->refreshClearance(auth()->user());
+            ShRepository::storeLog('bl_charge_paid', "Recorded payment for \"{$charge->description}\" on BL {$bl->bl_number}", $bl);
+
+            return $charge;
+        });
+
+        return ['status' => 'success', 'charge' => $charge];
     }
 
     /** @return array{status: string, message: string} */
@@ -272,10 +308,12 @@ class ClearanceStream extends Stream
     public function deleteCharge(?int $id = null): array
     {
         $charge = BlCharge::query()->findOrFail($id ?? request()->integer('id'));
-        $bl = $this->bl($charge->bl_id);
-        DB::transaction(function () use ($charge, $bl): void {
-            $charge->delete();
+        $bl = DB::transaction(function () use ($charge): Bl {
+            $bl = $this->bl($charge->bl_id, lock: true);
+            $bl->charges()->findOrFail($charge->id)->delete();
             $bl->refreshClearance(auth()->user());
+
+            return $bl;
         });
         ShRepository::storeLog('bl_charge_deleted', "Removed charge \"{$charge->description}\" from BL {$bl->bl_number}", $bl);
 
@@ -377,8 +415,10 @@ class ClearanceStream extends Stream
         return ['status' => 'success', 'message' => 'Reopened'];
     }
 
-    private function bl(?int $id): Bl
+    private function bl(?int $id, bool $lock = false): Bl
     {
-        return Bl::query()->visibleTo(auth()->user())->findOrFail($id ?? request()->integer('bl_id'));
+        return Bl::query()->visibleTo(auth()->user())
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->findOrFail($id ?? request()->integer('bl_id'));
     }
 }

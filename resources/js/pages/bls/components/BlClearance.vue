@@ -97,7 +97,7 @@ const onChargeField = (name, value, data) => {
         ? { ...data, authority: t.authority, description: t.name, amount: t.amount, currency: t.currency }
         : { ...data, charge_template_id: '', description: '', amount: null };
 };
-const chargeFields = computed(() => [
+const chargeDetailsFields = computed(() => [
     ...(summary.value?.options.category ? [{
         name: 'charge_template_id',
         type: 'select',
@@ -111,15 +111,46 @@ const chargeFields = computed(() => [
     { name: 'amount', mask: 'money', label: 'Amount', required: true },
     { name: 'currency', type: 'select', label: 'Currency', required: true, value: 'KES', options: ['KES', 'USD'] },
     { name: 'container_id', type: 'select', label: 'Container (if charged per container)', placeholder: 'Whole BL', options: summary.value?.options.containers ?? [] },
-    { name: 'status', type: 'select', label: 'Status', required: true, value: 'assessed', options: [{ value: 'assessed', label: 'Assessed, unpaid' }, { value: 'paid', label: 'Paid' }] },
-    { name: 'paid_at', type: 'date', label: 'Paid on', helper: 'Required when paid.' },
-    { name: 'receipt_number', label: 'Receipt number' },
 ]);
+const paymentFields = [
+    { name: 'paid_at', type: 'date', label: 'Paid on', required: true },
+    { name: 'receipt_number', label: 'Receipt number (optional)' },
+];
+const editChargeFields = computed(() => [
+    ...chargeDetailsFields.value,
+    { name: 'status', type: 'select', label: 'Status', required: true, value: 'assessed', options: [{ value: 'assessed', label: 'Assessed, unpaid' }, { value: 'paid', label: 'Paid' }] },
+    { ...paymentFields[0], required: false, helper: 'Required when paid.' },
+    paymentFields[1],
+]);
+const paymentDate = new Intl.DateTimeFormat('en', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Africa/Nairobi',
+});
+const todayForPayment = () => {
+    const parts = Object.fromEntries(paymentDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+};
+const addingCharge = ref(null);
+const addChargeOpen = computed({ get: () => addingCharge.value !== null, set: (open) => { if (!open) addingCharge.value = null; } });
+const startCharge = (status) => {
+    chargeDraft.value = status === 'paid' ? { paid_at: todayForPayment() } : null;
+    addingCharge.value = status;
+};
+const addChargeFields = computed(() => addingCharge.value === 'paid'
+    ? [...chargeDetailsFields.value, ...paymentFields]
+    : chargeDetailsFields.value);
+const addChargeLabel = computed(() => addingCharge.value === 'paid' ? 'Add paid charge' : 'Add charge');
+const payingCharge = ref(null);
+const paymentOpen = computed({ get: () => payingCharge.value !== null, set: (open) => { if (!open) payingCharge.value = null; } });
+const paymentData = computed(() => payingCharge.value && {
+    id: payingCharge.value.id,
+    paid_at: payingCharge.value.paid_at,
+    receipt_number: payingCharge.value.receipt_number,
+});
 const editingCharge = ref(null);
 const chargeOpen = computed({ get: () => editingCharge.value !== null, set: (open) => { if (!open) editingCharge.value = null; } });
 const chargeSaved = () => { chargesTable.value?.reload(); changed(); };
-const resetChargeDraft = () => { chargeDraft.value = null; };
 const chargeActions = [
+    { label: 'Mark paid', kind: 'resolve', handler: (row) => { payingCharge.value = { ...row, paid_at: todayForPayment() }; }, permission: 'clearance.charges', show: (row) => row.status === 'assessed' },
     { label: 'Edit', kind: 'edit', handler: (row) => { editingCharge.value = row; }, permission: 'clearance.charges' },
     { label: 'Remove', kind: 'delete', url: 'ops/clearance:deleteCharge', confirm: 'Remove this charge?', permission: 'clearance.charges' },
 ];
@@ -253,22 +284,10 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
         <div class="rounded-[1.5rem] border border-line bg-surface p-6">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h2 class="font-semibold text-fg">Charges</h2>
-                <ShDialogForm
-                    v-if="summary && can('clearance.charges')"
-                    title="Add charge"
-                    action="ops/clearance:saveCharge"
-                    :fields="withData(chargeFields, chargeDraft)"
-                    :current-data="chargeDraft ?? undefined"
-                    :pre-submit="(data) => ({ ...data, bl_id: bl.id })"
-                    submit-label="Add charge"
-                    success-message="Charge added"
-                    :btn-class="btn"
-                    @field-changed="onChargeField"
-                    @closed="resetChargeDraft"
-                    @success="chargeSaved"
-                >
-                    <template #trigger><Plus :size="16" /> Add charge</template>
-                </ShDialogForm>
+                <div v-if="summary && can('clearance.charges')" class="flex flex-wrap gap-2">
+                    <button type="button" :class="btn" @click="startCharge('assessed')"><Plus :size="16" /> Add charge</button>
+                    <button type="button" :class="btn" @click="startCharge('paid')"><CircleCheck :size="16" /> Add paid charge</button>
+                </div>
             </div>
             <div class="mt-4">
                 <ShTable ref="chargesTable" endpoint="ops/clearance:charges" @loaded="load" :params="chargeParams" :columns="chargeColumns" :searchable="false" sort-by="bl_charges.created_at" sort-method="asc" empty-message="No charges recorded yet." :cache="false">
@@ -326,7 +345,16 @@ const btn = 'inline-flex items-center gap-2 rounded-xl border border-line bg-sur
         </div>
 
         <ShDialogForm v-model:open="recordOpen" :title="`${recording?.authority_label ?? ''} release`" action="ops/clearance:recordRelease" :fields="releaseFields" :current-data="recording" submit-label="Save" success-message="Release saved" @success="changed" />
-        <ShDialogForm v-model:open="chargeOpen" title="Edit charge" action="ops/clearance:saveCharge" :fields="withData(chargeFields, editingCharge)" :current-data="editingCharge" submit-label="Save changes" success-message="Charge updated" @success="chargeSaved" />
+        <ShDialogForm
+            v-model:open="addChargeOpen" :title="addChargeLabel" action="ops/clearance:saveCharge"
+            :fields="withData(addChargeFields, chargeDraft)" :current-data="chargeDraft ?? undefined"
+            :pre-submit="(data) => ({ ...data, bl_id: bl.id, status: addingCharge })"
+            :submit-label="addChargeLabel" success-message="Charge added"
+            @field-changed="onChargeField" @success="chargeSaved"
+        />
+        <ShDialogForm v-model:open="paymentOpen" :title="`Mark paid: ${payingCharge?.description ?? ''}`" action="ops/clearance:markChargePaid"
+            :fields="paymentFields" :current-data="paymentData" submit-label="Mark paid" success-message="Payment recorded" @success="chargeSaved" />
+        <ShDialogForm v-model:open="chargeOpen" title="Edit charge" action="ops/clearance:saveCharge" :fields="withData(editChargeFields, editingCharge)" :current-data="editingCharge" submit-label="Save changes" success-message="Charge updated" @success="chargeSaved" />
         <ShDialogForm v-model:open="issueOpen" title="Edit issue" action="ops/clearance:saveIssue" :fields="withData(issueFields, editingIssue)" :current-data="editingIssue" submit-label="Save changes" success-message="Issue updated" @success="issueSaved" />
         <ShDialogForm v-model:open="resolveOpen" :title="`Resolve: ${resolving?.title ?? ''}`" action="ops/clearance:resolveIssue" :fields="resolveFields" :current-data="resolving && { id: resolving.id }" submit-label="Mark resolved" success-message="Resolved" @success="issueSaved" />
     </div>
