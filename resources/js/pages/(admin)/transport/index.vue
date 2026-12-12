@@ -83,7 +83,7 @@ const selectClass = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm 
                                 <p>{{ row.origin_name }} → {{ row.destination_name }}</p>
                                 <p v-if="purposeLabels[row.purpose]" class="text-xs text-fg-muted">{{ purposeLabels[row.purpose] }}</p>
                             </template>
-                            <template #cell-state="{ row }">{{ row.departed_at ? 'On the road' : row.loaded_at ? 'Loaded · awaiting departure' : 'Awaiting loading' }}</template>
+                            <template #cell-state="{ row }">{{ row.departed_at ? 'On the road' : row.loaded_at ? 'Ready for transport' : 'Awaiting loading' }}</template>
                             <template #cell-eta_at="{ row }">{{ formatTransportTime(row.eta_at) }}</template>
                         </ShTable>
                     </div>

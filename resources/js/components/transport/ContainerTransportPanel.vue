@@ -10,10 +10,10 @@ const props = defineProps({ containerId: { type: Number, required: true } });
 const emit = defineEmits(['changed', 'navigate']);
 const user = useUserStore();
 const canManage = computed(() => user.isAllowedTo('container_transport.manage'));
+const canUploadInterchange = computed(() => canManage.value && user.isAllowedTo('documents.upload'));
 const detail = ref(null);
 const failed = ref(false);
 const form = ref(null);
-const planningReturn = ref(false);
 const formError = ref(null);
 const formOpen = computed({ get: () => Boolean(form.value), set: (open) => { if (!open) form.value = null; } });
 
@@ -35,23 +35,32 @@ watch(form, () => { formError.value = null; });
 watch(() => props.containerId, () => {
     detail.value = null;
     form.value = null;
-    planningReturn.value = false;
     load();
 }, { immediate: true });
 
 const openMovement = computed(() => detail.value?.movements.find((movement) => movement.id === detail.value.open_id));
 const delivered = computed(() => detail.value?.returning_empty && !openMovement.value);
-const showAssignment = computed(() => !delivered.value || planningReturn.value);
-const assignLabel = computed(() => delivered.value ? 'Assign return truck' : 'Assign truck');
 const blockers = computed(() => detail.value?.blockers ?? {});
 const finished = computed(() => blockers.value.finished);
+const lastArrival = computed(() => detail.value?.movements.find((movement) => movement.state === 'arrived'));
+const atYard = computed(() => !openMovement.value && !detail.value?.returning_empty && !finished.value && lastArrival.value?.purpose === 'yard_transfer');
+const assignLabel = computed(() => {
+    if (delivered.value) return 'Assign truck for empty return';
+    return atYard.value ? 'Assign truck for onward transport' : 'Assign truck';
+});
+const updateLabel = computed(() => openMovement.value?.purpose === 'empty_return' ? 'Update empty return' : 'Update trip');
+const arrivalLabel = computed(() => ({
+    delivery: 'Confirm delivery',
+    empty_return: 'Confirm empty return',
+    yard_transfer: 'Confirm yard arrival',
+}[openMovement.value?.purpose] ?? 'Confirm arrival'));
 const blLink = (tab) => ({ path: `/bls/${detail.value.bl_id}`, query: { tab } });
 const canViewBl = computed(() => user.isAllowedTo('bls.view'));
 const canViewClearance = computed(() => canViewBl.value && user.isAllowedTo('clearance.view'));
 const canViewContainers = computed(() => canViewBl.value && user.isAllowedTo('containers.list'));
 
 const pending = computed(() => {
-    if (!detail.value || finished.value || !showAssignment.value || openMovement.value?.state === 'in_transit') return [];
+    if (!detail.value || finished.value || openMovement.value?.state === 'in_transit') return [];
 
     const items = [];
     if (blockers.value.pickup_status) {
@@ -90,7 +99,7 @@ const pending = computed(() => {
     }
     if (!detail.value.destinations.length) {
         missingLocations.push(detail.value.returning_empty
-            ? (detail.value.handover_site ? 'Add a depot at another location for a truck trip, or record a handover here.' : 'Add an empty-return depot.')
+            ? 'Add an empty-return depot at a different location from the pickup site.'
             : 'Add a storage yard or a delivery site.');
     }
     if (missingLocations.length) {
@@ -116,14 +125,26 @@ const etaFields = [
     { name: 'eta_at', type: 'date', withTime: true, label: 'Expected arrival (EAT)' },
     { name: 'dispatch_note', type: 'textarea', label: 'Dispatch note', rows: 2, helper: 'Visible to staff with transport access.' },
 ];
+const departureField = {
+    name: 'departed_at', type: 'date', withTime: true, label: 'Actual departure (EAT)',
+    helper: 'Fill this in if the truck has already left.',
+};
+const interchangeField = {
+    name: 'file', type: 'file', label: 'Interchange file',
+    accept: '.pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt',
+    helper: 'Up to 20 MB. You can attach it after recording the return.',
+};
 const fields = computed(() => {
-    if (['load', 'depart', 'arrive', 'handover'].includes(form.value?.action)) {
-        const time = { name: 'occurred_at', type: 'date', withTime: true, label: 'Actual time (EAT)', helper: 'Leave blank to record the current time.' };
-        return form.value.action === 'handover'
-            ? [time, { name: 'remarks', type: 'textarea', label: 'Receipt or remarks', rows: 2 }]
-            : [time];
+    if (form.value?.action === 'uploadInterchange') {
+        return [{ ...interchangeField, required: true, helper: 'Up to 20 MB.' }];
     }
-    if (form.value?.movement?.loaded_at || form.value?.movement?.state === 'in_transit') return etaFields;
+    if (form.value?.action === 'arrive') {
+        const time = { name: 'occurred_at', type: 'date', withTime: true, label: 'Actual time (EAT)', helper: 'Leave blank to record the current time.' };
+        const emptyReturn = form.value.movement?.purpose === 'empty_return';
+        return canUploadInterchange.value && emptyReturn ? [time, interchangeField] : [time];
+    }
+    if (form.value?.movement?.state === 'in_transit') return etaFields;
+    if (form.value?.movement?.loaded_at) return [departureField, ...etaFields];
 
     const trucks = detail.value?.trucks ?? [];
     const pickups = detail.value?.pickups ?? [];
@@ -135,19 +156,35 @@ const fields = computed(() => {
     return [
         select('truck_id', 'Truck', trucks.map((truck) => ({ value: truck.id, label: `${truck.registration} · ${truck.transporter}` }))),
         select('origin_id', 'Pickup', pickups),
-        select('destination_id', 'Destination', destinations),
+        select('destination_id', detail.value?.returning_empty ? 'Empty-return depot' : 'Destination', destinations),
         { name: 'driver', label: 'Driver' },
+        ...(form.value?.action === 'assign' ? [departureField] : []),
         ...etaFields,
     ];
 });
-const titles = { update: 'Edit movement', load: 'Record loading', depart: 'Record departure', arrive: 'Record arrival', handover: 'Record empty handover' };
-const formTitle = computed(() => form.value?.action === 'assign' ? assignLabel.value : titles[form.value?.action]);
-const currentData = computed(() => form.value?.movement
-    ? { ...form.value.movement, destination_id: `${form.value.movement.destination_id}:${form.value.movement.purpose}`, eta_at: form.value.movement.eta_local }
-    : { origin_id: detail.value?.pickup_id ?? null, destination_id: detail.value?.destination_id ? `${detail.value.destination_id}:delivery` : null });
+const formTitle = computed(() => ({
+    assign: assignLabel.value,
+    update: updateLabel.value,
+    arrive: arrivalLabel.value,
+    uploadInterchange: 'Upload interchange',
+}[form.value?.action]));
+const currentData = computed(() => {
+    if (form.value?.action === 'assign') {
+        return {
+            truck_id: detail.value?.return_truck_id,
+            origin_id: detail.value?.pickup_id,
+            destination_id: detail.value?.destination_id ? `${detail.value.destination_id}:delivery` : null,
+        };
+    }
+    if (form.value?.action !== 'update') return {};
+    const movement = form.value.movement;
+    return { ...movement, departed_at: null, destination_id: `${movement.destination_id}:${movement.purpose}`, eta_at: movement.eta_local };
+});
 const payload = (data) => {
     formError.value = null;
     const request = { ...data, container_id: props.containerId, id: form.value?.movement?.id };
+    if (form.value?.action === 'assign') request.ready = true;
+    if (form.value?.action === 'arrive') request.confirm = '1';
     if (data.destination_id) {
         const [id, purpose] = String(data.destination_id).split(':');
         request.destination_id = id;
@@ -164,7 +201,6 @@ const captureFormError = (error) => {
 };
 const changed = () => {
     form.value = null;
-    planningReturn.value = false;
     load();
     emit('changed');
 };
@@ -174,17 +210,12 @@ const changed = () => {
     <p v-if="failed" class="text-sm text-fg-muted">Transport details could not be loaded. <button type="button" class="font-semibold text-primary-strong" @click="load">Retry</button></p>
     <DelayedLoadingIndicator v-else-if="!detail" loading label="Loading transport details…" />
     <div v-else class="space-y-4">
-        <div v-if="delivered" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-            <p class="inline-flex items-center gap-2 font-semibold text-fg">
-                <CircleCheck :size="18" class="text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
-                Delivery complete
+        <div v-if="delivered || atYard" class="space-y-1 rounded-xl border border-line bg-surface px-4 py-3">
+            <p class="font-semibold text-fg">{{ delivered ? 'Empty return' : `At storage yard · ${lastArrival.destination.name}` }}</p>
+            <p class="text-sm text-fg-muted">
+                {{ delivered ? 'Delivery is complete. Assign a truck and choose the empty-return depot.' : 'Arrange onward transport. Empty return starts after delivery is confirmed.' }}
             </p>
-            <button v-if="canManage" type="button" :class="btn" @click="planningReturn = !planningReturn">
-                {{ planningReturn ? 'Hide return setup' : 'Plan empty return' }}
-            </button>
         </div>
-        <button v-if="delivered && canManage && detail.handover_site" type="button" :class="primaryBtn"
-            @click="form = { action: 'handover' }">Record empty handover</button>
         <section v-if="pending.length" aria-label="Transport blockers" class="overflow-hidden rounded-xl border border-line bg-surface">
             <div class="flex items-center gap-2 border-b border-line bg-muted px-4 py-3">
                 <CircleAlert :size="18" class="shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
@@ -210,30 +241,34 @@ const changed = () => {
             </p>
             <p class="text-sm text-fg-muted">{{ formatTransportTime(detail.empty_handover.occurred_at) }}</p>
         </div>
-        <p v-else-if="finished" class="text-sm text-fg-muted">{{ finished }}</p>
+        <div v-if="detail.empty_returned || detail.interchange_file" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3">
+            <p v-if="detail.interchange_file" class="text-sm text-fg">
+                Interchange attached · {{ detail.interchange_file.original_name }}
+            </p>
+            <p v-else class="text-sm font-semibold text-fg">Empty returned · Interchange pending</p>
+            <button v-if="!detail.interchange_file && canUploadInterchange" type="button" :class="primaryBtn"
+                @click="form = { action: 'uploadInterchange' }">Upload interchange</button>
+        </div>
 
         <div v-if="canManage" class="flex flex-wrap items-center gap-2">
             <template v-if="openMovement">
-                <button v-if="openMovement.state === 'in_transit'" type="button" :class="primaryBtn" @click="form = { action: 'arrive', movement: openMovement }">Record arrival</button>
-                <template v-else-if="!pending.length">
-                    <button v-if="!openMovement.loaded_at" type="button" :class="primaryBtn" @click="form = { action: 'load', movement: openMovement }">Record loading</button>
-                    <button v-else type="button" :class="primaryBtn" @click="form = { action: 'depart', movement: openMovement }">Record departure</button>
-                </template>
-                <button type="button" :class="btn" @click="form = { action: 'update', movement: openMovement }">{{ openMovement.state === 'assigned' && !openMovement.loaded_at ? 'Edit assignment' : 'Update ETA' }}</button>
+                <button v-if="openMovement.loaded_at || !pending.length" type="button" :class="primaryBtn"
+                    @click="form = { action: 'arrive', movement: openMovement }">{{ arrivalLabel }}</button>
+                <button type="button" :class="btn" @click="form = { action: 'update', movement: openMovement }">{{ updateLabel }}</button>
                 <ShConfirmAction v-if="openMovement.state === 'assigned' && !openMovement.loaded_at" url="ops/container-transport:cancel" :data="{ id: openMovement.id }"
                     title="Cancel this assignment?" :btn-class="btn" @success="changed">Cancel assignment</ShConfirmAction>
             </template>
-            <button v-else-if="showAssignment && !pending.length && !finished" type="button" :class="primaryBtn" @click="form = { action: 'assign' }">{{ assignLabel }}</button>
+            <button v-else-if="!pending.length && !finished" type="button" :class="primaryBtn" @click="form = { action: 'assign' }">{{ assignLabel }}</button>
         </div>
 
         <p v-if="!detail.movements.length && !canManage && !pending.length && !finished" class="text-sm text-fg-muted">No movements recorded.</p>
         <ol v-if="detail.movements.length" class="space-y-3">
             <li v-for="movement in detail.movements" :key="movement.id" class="space-y-1 rounded-xl border border-line p-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="font-semibold text-fg">{{ movement.origin.name }} → {{ movement.destination.name }}</p>
-                    <span class="rounded-full bg-muted px-2 py-1 text-xs font-semibold text-fg-muted">{{ movement.state === 'assigned' && movement.loaded_at ? 'Loaded · awaiting departure' : states[movement.state] }}</span>
+                    <p class="font-semibold text-fg">{{ movement.purpose_label ?? 'Transport' }}</p>
+                    <span class="rounded-full bg-muted px-2 py-1 text-xs font-semibold text-fg-muted">{{ movement.state === 'assigned' && movement.loaded_at ? 'Ready for transport' : states[movement.state] }}</span>
                 </div>
-                <p v-if="movement.purpose_label" class="text-sm text-fg-muted">{{ movement.purpose_label }}</p>
+                <p class="text-sm text-fg">{{ movement.origin.name }} → {{ movement.destination.name }}</p>
                 <p class="text-sm text-fg-muted">{{ movement.truck.registration }} · {{ movement.truck.transporter }}<template v-if="movement.driver"> · {{ movement.driver }}</template></p>
                 <p class="text-sm text-fg-muted">Assigned {{ formatTransportTime(movement.created_at) }}</p>
                 <p v-if="movement.cancelled_at" class="text-sm text-fg-muted">Cancelled {{ formatTransportTime(movement.cancelled_at) }}</p>
@@ -249,8 +284,9 @@ const changed = () => {
     <ShDialogForm v-if="form" :key="form.action" v-model:open="formOpen" :title="formTitle"
         :action="`ops/container-transport:${form.action}`" :fields="fields" :current-data="currentData"
         :pre-submit="payload" :submit-label="formTitle" @error="captureFormError" @success="changed">
-        <p v-if="form?.action === 'load'" class="text-sm text-fg-muted">Record this once {{ form.movement.truck.registration }} has been loaded.</p>
-        <p v-if="form?.action === 'handover'" class="text-sm text-fg-muted">Confirm the empty was handed over at {{ detail.handover_site?.name }}.</p>
+        <p v-if="form?.action === 'assign'" class="text-sm text-fg-muted">
+            {{ delivered ? 'Select the truck and depot receiving the empty container.' : 'Save once the container is loaded on the truck and ready for transport.' }}
+        </p>
         <p v-if="formError" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ formError }}</p>
     </ShDialogForm>
 </template>

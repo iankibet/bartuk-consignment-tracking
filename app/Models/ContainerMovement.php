@@ -44,6 +44,11 @@ class ContainerMovement extends Model
         $query->whereNull('arrived_at')->whereNull('cancelled_at');
     }
 
+    public function scopeTravelled(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query->whereNotNull('departed_at')->orWhereNotNull('arrived_at'));
+    }
+
     public function tripPurpose(): ?ContainerTripPurpose
     {
         return $this->purpose ?? collect(ContainerTripPurpose::cases())

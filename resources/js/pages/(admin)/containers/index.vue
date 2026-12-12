@@ -80,7 +80,7 @@ onBeforeUnmount(stop);
                 </template>
                 <template #cell-location="{ row }">
                     <p>{{ row.current_location === 'On the road' ? row.location : row.current_location }}</p>
-                    <p v-if="row.transport?.state === 'assigned'" class="text-xs text-fg-muted">{{ row.transport.loaded_at ? 'Loaded · awaiting departure for' : 'Truck assigned to' }} {{ row.transport.destination }}</p>
+                    <p v-if="row.transport?.state === 'assigned'" class="text-xs text-fg-muted">{{ row.transport.loaded_at ? 'Ready for transport to' : 'Truck assigned to' }} {{ row.transport.destination }}</p>
                     <p v-if="row.transport?.eta_at" class="text-xs text-fg-muted">ETA {{ formatTransportTime(row.transport.eta_at) }} EAT</p>
                 </template>
                 <template #cell-tracking_status="{ row }">

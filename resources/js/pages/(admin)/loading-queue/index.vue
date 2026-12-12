@@ -62,9 +62,8 @@ const blockers = (row) => [
     ...(Number(row.open_holds) ? ['Hold to be lifted'] : []),
 ];
 
-// ── mark ready / loaded (bulk) ──────────────────────────────
 const markError = ref('');
-const marking = ref(null); // { status, rows }
+const marking = ref(null);
 const markOpen = computed({ get: () => marking.value !== null, set: (o) => { if (!o) { marking.value = null; markError.value = ''; } } });
 const markFields = [
     { name: 'occurred_at', type: 'date', withTime: true, label: 'When?', helper: 'Leave blank for now.' },
@@ -72,12 +71,12 @@ const markFields = [
 ];
 const markTitle = computed(() => {
     if (!marking.value) return '';
-    const n = marking.value.rows.length;
-    return `${marking.value.status === 'loaded' ? 'Mark loaded' : 'Mark ready for loading'}: ${n} container${n > 1 ? 's' : ''}`;
+    const n = marking.value.length;
+    return `Mark ${n} container${n > 1 ? 's' : ''} ready for loading`;
 });
 const markPayload = (data) => {
     markError.value = '';
-    return { ...data, ids: marking.value.rows.map((r) => r.id), status: marking.value.status };
+    return { ...data, ids: marking.value.map((row) => row.id), status: 'ready_to_load' };
 };
 const showMarkError = (error) => {
     const errors = error.response?.data?.errors;
@@ -85,13 +84,11 @@ const showMarkError = (error) => {
 };
 
 const multiActions = [
-    { label: 'Mark ready', kind: 'ready', handler: (rows) => { marking.value = { status: 'ready_to_load', rows }; }, permission: 'loading_queue.update' },
-    { label: 'Mark loaded', kind: 'loaded', handler: (rows) => { marking.value = { status: 'loaded', rows }; }, permission: 'loading_queue.update' },
+    { label: 'Mark ready', kind: 'ready', handler: (rows) => { marking.value = rows; }, permission: 'loading_queue.update' },
 ];
 const rowActions = [
     { label: 'Transport', kind: 'loaded', handler: (row) => { transportTarget.value = row; }, permission: 'container_transport.list' },
     { label: 'View BL', kind: 'view', link: '/bls/{bl_id}' },
-    { label: 'Mark loaded', kind: 'loaded', handler: (row) => { marking.value = { status: 'loaded', rows: [row] }; }, permission: 'loading_queue.update', show: (row) => row.transport?.state === 'assigned' },
 ];
 const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }];
 </script>
@@ -185,8 +182,7 @@ const waitingActions = [{ label: 'View BL', kind: 'view', link: '/bls/{bl_id}' }
         </div>
 
         <ShDialogForm v-model:open="markOpen" :title="markTitle" action="ops/loading-queue:mark" :fields="markFields" :pre-submit="markPayload"
-            :submit-label="marking?.status === 'loaded' ? 'Mark loaded' : 'Mark ready'" @error="showMarkError" @success="reloadAll">
-            <p v-if="marking?.status === 'loaded'" class="text-sm text-fg-muted">Record loading only after the containers are on their assigned trucks.</p>
+            submit-label="Mark ready" @error="showMarkError" @success="reloadAll">
             <p v-if="markError" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ markError }}</p>
         </ShDialogForm>
 

@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Storage;
 #[Hidden(['disk', 'path'])]
 class Document extends Model
 {
+    public const CONTAINER_INTERCHANGE = 'Container interchange';
+
     /** Minutes a download link stays valid. */
     public const LINK_MINUTES = 10;
 

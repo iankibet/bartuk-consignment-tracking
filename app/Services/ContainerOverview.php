@@ -87,15 +87,15 @@ class ContainerOverview
 
     private static function locations(User $user): Builder
     {
-        $latestDeparture = ContainerMovement::query()
-            ->select('id')->whereColumn('container_id', 'containers.id')->whereNotNull('departed_at')->latest('id')->limit(1);
+        $latestJourney = ContainerMovement::query()
+            ->select('id')->whereColumn('container_id', 'containers.id')->travelled()->latest('id')->limit(1);
         $plannedPickup = ContainerMovement::query()
             ->select('origin_id')->whereColumn('container_id', 'containers.id')->open()->whereNull('departed_at')->latest('id')->limit(1);
 
         // Once a container has departed, only a confirmed arrival can put it at a named site.
         return Container::query()->visibleTo($user)
             ->join('bls', 'bls.id', '=', 'containers.bl_id')
-            ->leftJoin('container_movements as departure', fn (JoinClause $join) => $join->where('departure.id', '=', $latestDeparture))
+            ->leftJoin('container_movements as departure', fn (JoinClause $join) => $join->where('departure.id', '=', $latestJourney))
             ->leftJoin('transport_locations as arrived_site', fn (JoinClause $join) => $join
                 ->on('arrived_site.id', '=', 'departure.destination_id')->whereNotNull('departure.arrived_at'))
             ->leftJoin('transport_locations as pickup_site', fn (JoinClause $join) => $join

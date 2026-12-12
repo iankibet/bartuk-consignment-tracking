@@ -37,9 +37,9 @@ class Container extends Model
         'loaded_at', 'delivered_at', 'empty_returned_at',
     ];
 
-    public const TRANSPORT_RELATIONS = ['latestDeparture.destination:id,name,type', 'openMovement.origin:id,name', 'openMovement.destination:id,name'];
+    public const TRANSPORT_RELATIONS = ['latestJourney.destination:id,name,type', 'openMovement.origin:id,name', 'openMovement.destination:id,name'];
 
-    protected $hidden = ['latestDeparture', 'openMovement'];
+    protected $hidden = ['latestJourney', 'openMovement'];
 
     protected $appends = ['status_label', 'location', 'route', 'charges', 'transport'];
 
@@ -81,14 +81,20 @@ class Container extends Model
         return $this->hasMany(ContainerMovement::class);
     }
 
+    public function interchangeFiles(): HasMany
+    {
+        return $this->hasMany(Document::class)->where('bl_id', $this->bl_id)->whereNotNull('path')
+            ->whereRaw('lower(type_name) in (?, ?, ?)', [strtolower(Document::CONTAINER_INTERCHANGE), 'equipment interchange receipt', 'eir']);
+    }
+
     public function openMovement(): HasOne
     {
         return $this->hasOne(ContainerMovement::class)->ofMany(['id' => 'max'], fn ($query) => $query->open());
     }
 
-    public function latestDeparture(): HasOne
+    public function latestJourney(): HasOne
     {
-        return $this->hasOne(ContainerMovement::class)->ofMany(['id' => 'max'], fn ($query) => $query->whereNotNull('departed_at'));
+        return $this->hasOne(ContainerMovement::class)->ofMany(['id' => 'max'], fn ($query) => $query->travelled());
     }
 
     /** The route that applies: the container's own, else its BL's. */
@@ -126,7 +132,7 @@ class Container extends Model
     protected function statusLabel(): Attribute
     {
         return Attribute::get(function () {
-            $movement = $this->relationLoaded('latestDeparture') ? $this->latestDeparture : null;
+            $movement = $this->relationLoaded('latestJourney') ? $this->latestJourney : null;
             if ($movement && ! $movement->arrived_at) {
                 return $this->status === ContainerStatus::Delivered ? 'Empty return in transit' : 'In transit';
             }
@@ -141,7 +147,7 @@ class Container extends Model
     protected function location(): Attribute
     {
         return Attribute::get(function () {
-            $movement = $this->relationLoaded('latestDeparture') ? $this->latestDeparture : null;
+            $movement = $this->relationLoaded('latestJourney') ? $this->latestJourney : null;
             if ($movement) {
                 return $movement->arrived_at ? $movement->destination->name : "On the road to {$movement->destination->name}";
             }
@@ -158,7 +164,7 @@ class Container extends Model
     {
         return Attribute::get(function () {
             $open = $this->relationLoaded('openMovement') ? $this->openMovement : null;
-            $last = $this->relationLoaded('latestDeparture') ? $this->latestDeparture : null;
+            $last = $this->relationLoaded('latestJourney') ? $this->latestJourney : null;
             $movement = $open ?? $last;
 
             return $movement ? [

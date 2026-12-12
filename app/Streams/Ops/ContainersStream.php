@@ -28,7 +28,7 @@ use Illuminate\Validation\ValidationException;
 class ContainersStream extends Stream
 {
     /** Sizes offered in forms; others are accepted as typed. */
-    public const SIZES = ['20GP', '40GP', '40HC', '20RF', '40RF', '20OT', '40OT', '20FR', '40FR'];
+    public const SIZES = ['40FT', '20FT', 'Special', '20GP', '40GP', '40HC', '20RF', '40RF', '20OT', '40OT', '20FR', '40FR'];
 
     #[Permission('containers.list')]
     public function list(?int $blId = null): Response
@@ -101,7 +101,8 @@ class ContainersStream extends Stream
 
         return [
             'status' => 'success',
-            'statuses' => array_values(array_filter(ContainerStatus::optionsForRoute($bl->clearance_route), fn (array $option) => $option['value'] !== ContainerStatus::Loaded->value)),
+            'statuses' => array_values(array_filter(ContainerStatus::optionsForRoute($bl->clearance_route),
+                fn (array $option) => ! in_array($option['value'], [ContainerStatus::Loaded->value, ContainerStatus::EmptyReturned->value], true))),
             'all_statuses' => ContainerStatus::options(),
             'sizes' => self::SIZES,
         ];
@@ -141,9 +142,10 @@ class ContainersStream extends Stream
             } elseif (in_array($number, $existing, true) || isset($rows[$number])) {
                 $problems[] = "Line {$lineNo}: {$number} is already on this BL.";
             } else {
+                $size = isset($parts[1]) ? strtoupper($parts[1]) : ($data['size_type'] ?? null);
                 $rows[$number] = [
                     'container_number' => $number,
-                    'size_type' => isset($parts[1]) ? strtoupper($parts[1]) : ($data['size_type'] ?? null),
+                    'size_type' => $size === 'SPECIAL' ? 'Special' : $size,
                     'seal_number' => $parts[2] ?? null,
                 ];
             }
@@ -193,6 +195,10 @@ class ContainersStream extends Stream
         $this->assertNumber($data['container_number'], $container);
 
         $container->fill($data);
+        if ($container->isDirty('empty_returned_at') && $container->empty_returned_at
+            && ! in_array($container->status, [ContainerStatus::EmptyReturned, ContainerStatus::Closed], true)) {
+            throw ValidationException::withMessages(['empty_returned_at' => 'Confirm the empty return in Transport to set the return date.']);
+        }
         $changedDates = array_intersect(array_keys($container->getDirty()), Container::TRACKED_DATES);
         $before = $container->getOriginal();
 
@@ -246,7 +252,7 @@ class ContainersStream extends Stream
 
         $occurredAt = Carbon::parse($data['occurred_at'] ?? now());
         DB::transaction(function () use ($containers, $to, $occurredAt, $data): void {
-            $containers = $this->visible()->with(['bl', 'openMovement', 'latestDeparture'])
+            $containers = $this->visible()->with(['bl', 'openMovement', 'latestJourney'])
                 ->whereKey($containers->modelKeys())->orderBy('id')->lockForUpdate()->get();
 
             foreach ($containers as $container) {
@@ -254,9 +260,12 @@ class ContainersStream extends Stream
                     continue;
                 }
                 if (! ContainerTransport::allowsManualStatus($container, $to)) {
-                    $message = $to === ContainerStatus::Loaded
-                        ? 'Open Transport, assign a truck, then record loading.'
-                        : "Use Transport to update {$container->container_number}'s journey.";
+                    $message = match ($to) {
+                        ContainerStatus::Loaded => 'Open Transport and assign a truck to record loading.',
+                        ContainerStatus::EmptyReturned => 'Open Transport to assign a return truck and confirm the empty return.',
+                        ContainerStatus::Closed => "Confirm empty return and upload the interchange file for {$container->container_number} before closing.",
+                        default => "Use Transport to update {$container->container_number}'s journey.",
+                    };
                     throw ValidationException::withMessages(['status' => $message]);
                 }
                 $container->changeStatus($to, $occurredAt, auth()->user(), $data['remarks'] ?? null);

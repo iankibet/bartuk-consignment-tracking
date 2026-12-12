@@ -8,16 +8,20 @@ use App\Enums\TransportLocationType;
 use App\Models\Bl;
 use App\Models\Container;
 use App\Models\ContainerMovement;
+use App\Models\Document;
 use App\Models\TransportLocation;
 use App\Models\Truck;
 use App\Services\ContainerTransport;
+use App\Services\DocumentStorage;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
 use Iankibet\Streamline\Stream;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -46,7 +50,7 @@ class ContainerTransportStream extends Stream
             ->whereNotExists(fn ($newer) => $newer->selectRaw('1')->from('container_movements as newer')
                 ->whereColumn('newer.container_id', 'container_movements.container_id')
                 ->whereColumn('newer.id', '>', 'container_movements.id')
-                ->whereNotNull('newer.departed_at'))
+                ->where(fn ($travelled) => $travelled->whereNotNull('newer.departed_at')->orWhereNotNull('newer.arrived_at')))
             ->withExists(['container as onward_assigned' => fn (Builder $query) => $query->whereHas('openMovement')]);
 
         if ($yard = request()->integer('yard_id')) {
@@ -69,7 +73,7 @@ class ContainerTransportStream extends Stream
     #[Permission('container_transport.list')]
     public function details(?int $id = null): array
     {
-        $container = $this->containers()->with(['openMovement', 'latestDeparture'])->findOrFail($id ?? request()->integer('container_id'));
+        $container = $this->containers()->with(['openMovement', 'latestJourney'])->findOrFail($id ?? request()->integer('container_id'));
         $movements = $container->movements()->visibleTo(auth()->user())
             ->with(['truck:id,registration,transporter', 'origin:id,name', 'destination:id,name'])
             ->latest('id')->get()
@@ -88,6 +92,10 @@ class ContainerTransportStream extends Stream
             'movements' => $movements,
             'open_id' => $container->openMovement?->id,
             'returning_empty' => $container->status === ContainerStatus::Delivered,
+            'empty_returned' => $container->status === ContainerStatus::EmptyReturned,
+            'interchange_file' => in_array($container->status, [ContainerStatus::EmptyReturned, ContainerStatus::Closed], true)
+                ? $container->interchangeFiles()->latest('id')->first(['id', 'original_name'])
+                : null,
             'empty_handover' => in_array($container->status, [ContainerStatus::EmptyReturned, ContainerStatus::Closed], true)
                 ? $container->statusEvents()->where('field', 'transport')->where('from_value', 'empty_handover')
                     ->first()?->only(['to_value', 'occurred_at'])
@@ -105,11 +113,14 @@ class ContainerTransportStream extends Stream
         $default = $pickups->count() === 1 ? $pickups->first() : $pickups->first(fn ($location) => $cfs && strcasecmp($location->name, $cfs) === 0);
 
         $purposes = ContainerTransport::purposesFor($container);
-        $returnOrigin = $open?->origin_id ?? $container->latestDeparture?->destination_id;
+        $returnOrigin = $open?->origin_id ?? $container->latestJourney?->destination_id;
         $destinations = ContainerTransport::destinations($container, $open?->destination_id)
             ->when($result['returning_empty'] && $returnOrigin, fn (Builder $query) => $query->whereKeyNot($returnOrigin))
             ->orderBy('name')->get(['id', 'name', 'roles']);
-        $delivery = $destinations->firstWhere('id', $container->bl->delivery_location_id);
+        $delivery = $result['returning_empty'] ? null : $destinations->firstWhere('id', $container->bl->delivery_location_id);
+        $trucks = Truck::query()->where('is_active', true)
+            ->when($open, fn (Builder $query) => $query->orWhere('id', $open->truck_id))
+            ->orderBy('registration')->get(['id', 'registration', 'transporter']);
 
         return [
             ...$result,
@@ -124,10 +135,8 @@ class ContainerTransportStream extends Stream
                 'purposes' => array_values(array_map(fn (ContainerTripPurpose $purpose) => $purpose->value,
                     array_filter($purposes, fn (ContainerTripPurpose $purpose) => $site->hasRole($purpose->destinationRole())))),
             ]),
-            'handover_site' => ContainerTransport::handoverSite($container)?->only(['id', 'name']),
-            'trucks' => Truck::query()->where('is_active', true)
-                ->when($open, fn (Builder $query) => $query->orWhere('id', $open->truck_id))
-                ->orderBy('registration')->get(['id', 'registration', 'transporter']),
+            'trucks' => $trucks,
+            'return_truck_id' => $result['returning_empty'] ? $trucks->firstWhere('id', $container->latestJourney?->truck_id)?->id : null,
         ];
     }
 
@@ -135,10 +144,23 @@ class ContainerTransportStream extends Stream
     public function assign(): array
     {
         $data = $this->assignmentData();
-        $movement = DB::transaction(function () use ($data): ContainerMovement {
+        $timing = Validator::validate(request()->all(), [
+            'ready' => ['sometimes', 'boolean'],
+            'departed_at' => ['nullable', 'date', 'before_or_equal:now'],
+        ]);
+        $movement = DB::transaction(function () use ($data, $timing): ContainerMovement {
             $container = $this->lockedContainer(request()->integer('container_id'));
+            $movement = ContainerTransport::assign($container, $data, auth()->user());
+            if ($timing['ready'] ?? false) {
+                $departure = isset($timing['departed_at']) ? Carbon::parse($timing['departed_at']) : null;
+                // Staff confirm that the container was loaded by the time of departure.
+                ContainerTransport::load($container, $movement, $departure ?? now(), auth()->user());
+                if ($departure) {
+                    ContainerTransport::depart($container, $movement, $departure, auth()->user());
+                }
+            }
 
-            return ContainerTransport::assign($container, $data, auth()->user());
+            return $movement;
         });
 
         return $this->logged($movement, 'assigned', 'Assigned truck');
@@ -154,6 +176,10 @@ class ContainerTransportStream extends Stream
                     'eta_at' => ['nullable', 'date'],
                     'dispatch_note' => ['nullable', 'string', 'max:1000'],
                 ]));
+                $timing = Validator::validate(request()->all(), ['departed_at' => ['nullable', 'date', 'before_or_equal:now']]);
+                if (isset($timing['departed_at'])) {
+                    ContainerTransport::depart($container, $movement, Carbon::parse($timing['departed_at']), auth()->user());
+                }
 
                 return;
             }
@@ -185,26 +211,24 @@ class ContainerTransportStream extends Stream
     public function arrive(): array
     {
         $time = $this->milestoneTime();
-        $movement = $this->change(fn (Container $container, ContainerMovement $movement) => ContainerTransport::arrive($container, $movement, $time, auth()->user()));
+        $file = $this->interchangeFile();
+        $data = Validator::validate(request()->all(), ['confirm' => ['sometimes', 'boolean']]);
+        $confirm = (bool) ($data['confirm'] ?? false);
+        $movement = $this->withInterchange($file, fn () => $this->change(
+            fn (Container $container, ContainerMovement $movement) => ContainerTransport::arrive($container, $movement, $time, auth()->user(), $confirm),
+        ));
 
         return $this->logged($movement, 'arrived', 'Recorded arrival');
     }
 
     #[Permission('container_transport.manage')]
-    public function handover(): array
+    public function uploadInterchange(): array
     {
-        $time = $this->milestoneTime();
-        $data = Validator::validate(request()->all(), [
-            'container_id' => ['required', 'integer'],
-            'remarks' => ['nullable', 'string', 'max:2000'],
-        ]);
-        DB::transaction(function () use ($data, $time): void {
-            $container = $this->lockedContainer($data['container_id']);
-            ContainerTransport::handover($container, $time, auth()->user(), $data['remarks'] ?? null);
-            ShRepository::storeLog('transport_empty_handover', "Recorded empty handover for {$container->container_number}", $container);
-        });
+        $file = $this->interchangeFile(required: true);
+        $data = Validator::validate(request()->all(), ['container_id' => ['required', 'integer']]);
+        $this->withInterchange($file, fn () => $this->lockedContainer($data['container_id']));
 
-        return ['status' => 'success', 'message' => 'Empty handover recorded'];
+        return ['status' => 'success', 'message' => 'Interchange file uploaded'];
     }
 
     #[Permission('container_transport.manage')]
@@ -243,7 +267,7 @@ class ContainerTransportStream extends Stream
         $container = Container::query()->visibleTo($user)->lockForUpdate()->findOrFail($id);
         $container->setRelation('bl', $bl);
 
-        return $container->load(['openMovement', 'latestDeparture']);
+        return $container->load(['openMovement', 'latestJourney']);
     }
 
     private function change(callable $change): ContainerMovement
@@ -270,7 +294,7 @@ class ContainerTransportStream extends Stream
             'driver' => ['nullable', 'string', 'max:255'],
             'eta_at' => ['nullable', 'date'],
             'dispatch_note' => ['nullable', 'string', 'max:1000'],
-        ], ['destination_id.different' => 'Choose a different destination for a truck trip. Record an empty handover if the container is staying at the delivery site.']);
+        ], ['destination_id.different' => 'Choose a destination different from the pickup site.']);
     }
 
     private function milestoneTime(): Carbon
@@ -280,6 +304,44 @@ class ContainerTransportStream extends Stream
         ]);
 
         return Carbon::parse($data['occurred_at'] ?? now());
+    }
+
+    private function interchangeFile(bool $required = false): ?UploadedFile
+    {
+        $data = Validator::validate(request()->all(), [
+            'file' => [$required ? 'required' : 'nullable', 'file', 'mimes:'.DocumentStorage::MIMES, 'max:'.DocumentStorage::MAX_KB],
+        ]);
+        $file = $data['file'] ?? null;
+        abort_if($file && ! auth()->user()->isAllowedTo('documents.upload'), 403);
+
+        return $file;
+    }
+
+    private function withInterchange(?UploadedFile $file, callable $record): Container|ContainerMovement
+    {
+        if (! $file) {
+            return $record();
+        }
+
+        $document = null;
+        try {
+            return DB::transaction(function () use ($file, $record, &$document) {
+                $result = $record();
+                $container = $result instanceof ContainerMovement ? $result->container : $result;
+                ContainerTransport::require($container->status === ContainerStatus::EmptyReturned, 'file', 'Confirm empty return before uploading the interchange file.');
+                if (! $container->interchangeFiles()->exists()) {
+                    $document = DocumentStorage::store($container->bl, $file, null, Document::CONTAINER_INTERCHANGE, ['container_id' => $container->id], null);
+                }
+
+                return $result;
+            });
+        } catch (\Throwable $error) {
+            if ($document) {
+                Storage::disk($document->disk)->deleteDirectory(dirname($document->path));
+            }
+
+            throw $error;
+        }
     }
 
     private function logged(ContainerMovement $movement, string $event, string $message): array

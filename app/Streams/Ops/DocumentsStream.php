@@ -7,17 +7,14 @@ use App\Models\Document;
 use App\Models\DocumentRequest;
 use App\Models\DocumentType;
 use App\Models\User;
+use App\Services\DocumentStorage;
 use App\Services\Notifier;
 use Iankibet\Shbackend\App\Repositories\ShRepository;
 use Iankibet\Streamline\Attributes\Permission;
 use Iankibet\Streamline\Stream;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Documents on a BL. The BL's category gives the checklist of document types.
@@ -28,11 +25,6 @@ use Illuminate\Validation\ValidationException;
 #[Permission('documents')]
 class DocumentsStream extends Stream
 {
-    /** File types accepted (documents, scans, spreadsheets). */
-    public const MIMES = 'pdf,jpg,jpeg,png,heic,doc,docx,xls,xlsx,csv,txt';
-
-    public const MAX_KB = 20480;
-
     /** @return array<string, mixed> */
     #[Permission('documents.view')]
     public function summary(?int $blId = null): array
@@ -70,8 +62,8 @@ class DocumentsStream extends Stream
                 'types' => $types->map(fn (DocumentType $t) => ['id' => $t->id, 'name' => $t->name.($t->is_required ? '' : ' (optional)')])->values(),
                 'containers' => $bl->containers()->orderBy('container_number')->get(['id', 'container_number'])
                     ->map(fn ($c) => ['id' => $c->id, 'name' => $c->container_number]),
-                'accept' => '.'.str_replace(',', ',.', self::MIMES),
-                'max_mb' => self::MAX_KB / 1024,
+                'accept' => '.'.str_replace(',', ',.', DocumentStorage::MIMES),
+                'max_mb' => DocumentStorage::MAX_KB / 1024,
             ],
         ];
     }
@@ -112,7 +104,7 @@ class DocumentsStream extends Stream
                 return ['status' => 'success', 'message' => "{$type->name} was already provided"];
             }
 
-            $this->store($bl, null, $type, $type->name, $data, null);
+            DocumentStorage::store($bl, null, $type, $type->name, $data, null);
 
             return ['status' => 'success', 'message' => "{$type->name} marked as provided"];
         }, attempts: 3);
@@ -123,14 +115,14 @@ class DocumentsStream extends Stream
     {
         $bl = $this->bl(request()->integer('bl_id'));
         $data = Validator::validate(request()->all(), [
-            'file' => [$fileRequired ? 'required' : 'nullable', 'file', 'mimes:'.self::MIMES, 'max:'.self::MAX_KB],
+            'file' => [$fileRequired ? 'required' : 'nullable', 'file', 'mimes:'.DocumentStorage::MIMES, 'max:'.DocumentStorage::MAX_KB],
             'document_type_id' => ['nullable', 'integer', Rule::exists('document_types', 'id')->where('bl_category_id', $bl->bl_category_id)],
             'type_name' => ['required_without:document_type_id', 'nullable', 'string', 'max:255'],
             ...$this->documentDetailsRules($bl),
         ], [
             'type_name.required_without' => 'Pick a document type or type a new one.',
             'document_type_id.exists' => 'That document type belongs to another category.',
-            'file.max' => 'The file is too large (max '.(self::MAX_KB / 1024).' MB).',
+            'file.max' => 'The file is too large (max '.(DocumentStorage::MAX_KB / 1024).' MB).',
         ]);
 
         $type = $data['document_type_id'] ?? null ? DocumentType::query()->find($data['document_type_id']) : null;
@@ -145,7 +137,7 @@ class DocumentsStream extends Stream
         $file = request()->file('file');
         // An open request for a file stays open when staff only record receipt.
         $openRequest = $file && $type ? $bl->documentRequests()->where('status', 'open')->where('document_type_id', $type->id)->first() : null;
-        $document = $this->store($bl, $file, $type, $type?->name ?? trim($data['type_name']), $data, $openRequest);
+        $document = DocumentStorage::store($bl, $file, $type, $type?->name ?? trim($data['type_name']), $data, $openRequest);
         $action = $file ? 'uploaded' : 'recorded as received';
 
         return ['status' => 'success', 'document' => $document, 'message' => "{$document->type_name} {$action}"];
@@ -170,12 +162,12 @@ class DocumentsStream extends Stream
         $request = DocumentRequest::query()->where('status', 'open')->findOrFail(request()->integer('document_request_id'));
         $bl = $this->bl($request->bl_id);
         $data = Validator::validate(request()->all(), [
-            'file' => ['required', 'file', 'mimes:'.self::MIMES, 'max:'.self::MAX_KB],
+            'file' => ['required', 'file', 'mimes:'.DocumentStorage::MIMES, 'max:'.DocumentStorage::MAX_KB],
             'notes' => ['nullable', 'string', 'max:2000'],
-        ], ['file.max' => 'The file is too large (max '.(self::MAX_KB / 1024).' MB).']);
+        ], ['file.max' => 'The file is too large (max '.(DocumentStorage::MAX_KB / 1024).' MB).']);
 
         $type = $request->document_type_id ? DocumentType::query()->find($request->document_type_id) : null;
-        $document = $this->store($bl, request()->file('file'), $type, $request->type_name, $data, $request);
+        $document = DocumentStorage::store($bl, request()->file('file'), $type, $request->type_name, $data, $request);
 
         $staff = User::query()->whereIn('role', [...User::ADMIN_ROLES, User::ROLE_STAFF])->get();
         if ($staff->isNotEmpty()) {
@@ -277,54 +269,6 @@ class DocumentsStream extends Stream
         ]);
 
         return ['status' => 'success', 'message' => 'Request cancelled'];
-    }
-
-    /** @param  array<string, mixed>  $data */
-    private function store(Bl $bl, ?UploadedFile $file, ?DocumentType $type, string $typeName, array $data, ?DocumentRequest $request): Document
-    {
-        $disk = null;
-        $path = null;
-        if ($file) {
-            $disk = config('filesystems.documents_disk', 'local');
-            $name = Str::limit(Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)), 80, '') ?: 'document';
-            // A random folder makes the path unguessable while keeping the file's cleaned name.
-            $path = $file->storeAs("documents/bl-{$bl->id}/".Str::uuid(), $name.'.'.strtolower($file->getClientOriginalExtension()), $disk);
-            throw_unless($path, ValidationException::withMessages(['file' => ['The file could not be saved. Try again.']]));
-        }
-
-        try {
-            return DB::transaction(function () use ($bl, $file, $type, $typeName, $data, $request, $disk, $path) {
-                $document = $bl->documents()->create([
-                    'document_type_id' => $type?->id,
-                    'type_name' => $typeName,
-                    'container_id' => $data['container_id'] ?? null,
-                    'document_request_id' => $request?->id,
-                    'disk' => $disk,
-                    'path' => $path,
-                    'original_name' => $file?->getClientOriginalName(),
-                    'mime_type' => $file?->getMimeType(),
-                    'size' => $file?->getSize() ?? 0,
-                    'notes' => $data['notes'] ?? null,
-                    'uploaded_by' => auth()->id(),
-                ]);
-                $request?->update(['status' => 'fulfilled', 'fulfilled_at' => now()]);
-                $event = $file ? 'document_uploaded' : 'document_receipt_recorded';
-                $bl->statusEvents()->create([
-                    'field' => $event, 'from_value' => $typeName, 'to_value' => $document->original_name,
-                    'occurred_at' => now(), 'recorded_by' => auth()->id(), 'remarks' => $document->notes,
-                ]);
-                $action = $file ? 'Uploaded' : 'Recorded receipt of';
-                ShRepository::storeLog($event, "{$action} {$typeName} on BL {$bl->bl_number}", $bl);
-
-                return $document->load('uploader:id,name,role');
-            });
-        } catch (\Throwable $e) {
-            if ($path !== null) {
-                Storage::disk($disk)->delete($path);
-            }
-
-            throw $e;
-        }
     }
 
     private function bl(?int $id): Bl

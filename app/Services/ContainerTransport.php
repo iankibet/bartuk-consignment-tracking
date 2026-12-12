@@ -33,7 +33,7 @@ class ContainerTransport
 
     public static function pickups(Container $container, ?int $assignedId = null): Builder
     {
-        if ($last = $container->latestDeparture) {
+        if ($last = $container->latestJourney) {
             return TransportLocation::query()->whereKey($last->destination_id);
         }
 
@@ -63,36 +63,16 @@ class ContainerTransport
             ->where(fn (Builder $query) => $query->where('is_active', true)->orWhere('id', $assignedId));
     }
 
-    public static function handoverSite(Container $container): ?TransportLocation
-    {
-        $delivery = $container->latestDeparture;
-
-        return $container->status === ContainerStatus::Delivered && ! $container->openMovement
-            && $delivery?->arrived_at && $delivery->tripPurpose() === Purpose::Delivery
-            && $delivery->destination->hasRole(LocationType::ReturnDepot)
-                ? $delivery->destination
-                : null;
-    }
-
-    public static function handover(Container $container, Carbon $time, User $user, ?string $remarks = null): void
-    {
-        $site = self::handoverSite($container);
-        self::require($site !== null, 'occurred_at', 'Record handover at a completed delivery site with the empty-return depot role and no open trip.');
-        $site = TransportLocation::query()->lockForUpdate()->findOrFail($site->id);
-        self::require($site->hasRole(LocationType::ReturnDepot), 'occurred_at', 'This site must have the empty-return depot role.');
-        self::require($time->gte($container->latestDeparture->arrived_at), 'occurred_at', 'Handover must be at or after delivery.');
-
-        $container->changeStatus(ContainerStatus::EmptyReturned, $time, $user, $remarks);
-        self::logMilestone($container, $time, $user, "Empty handed over at {$site->name}", 'empty_handover');
-    }
-
     public static function allowsManualStatus(Container $container, ContainerStatus $to): bool
     {
-        if ($to === ContainerStatus::Loaded) {
+        if ($to === ContainerStatus::Closed) {
+            return $container->status === ContainerStatus::EmptyReturned && $container->interchangeFiles()->exists();
+        }
+        if (in_array($to, [ContainerStatus::Loaded, ContainerStatus::EmptyReturned], true)) {
             return false;
         }
-        if ($container->latestDeparture) {
-            return $to === ContainerStatus::Closed && $container->status === ContainerStatus::EmptyReturned;
+        if ($container->latestJourney) {
+            return false;
         }
         if (! $container->openMovement) {
             return true;
@@ -108,7 +88,7 @@ class ContainerTransport
         if (in_array($container->status, [ContainerStatus::EmptyReturned, ContainerStatus::Closed], true)) {
             return ['finished' => 'This container has finished its journey.'];
         }
-        if ($container->latestDeparture || $container->status === ContainerStatus::Delivered) {
+        if ($container->latestJourney || $container->status === ContainerStatus::Delivered) {
             return [];
         }
 
@@ -146,7 +126,7 @@ class ContainerTransport
         $destination = self::destinations($container, $movement->destination_id)->lockForUpdate()->find($data['destination_id']);
         self::require($origin !== null, 'origin_id', 'Select a valid pickup location for this container.');
         self::require($destination !== null, 'destination_id', 'Select a valid destination for this container.');
-        self::require((int) $data['origin_id'] !== (int) $data['destination_id'], 'destination_id', 'Choose a different destination for a truck trip. Record an empty handover if the container is staying at the delivery site.');
+        self::require((int) $data['origin_id'] !== (int) $data['destination_id'], 'destination_id', 'Choose a destination different from the pickup site.');
 
         $eligible = array_values(array_filter(self::purposesFor($container), fn (Purpose $purpose) => $destination->hasRole($purpose->destinationRole())));
         $purpose = isset($data['purpose']) ? Purpose::from($data['purpose']) : $movement->purpose;
@@ -165,10 +145,10 @@ class ContainerTransport
         self::require($movement->loaded_at === null, 'occurred_at', 'Loading is already recorded for this movement.');
         self::checkPickup($container, $movement, $user);
 
-        $lastArrival = $container->latestDeparture?->arrived_at;
+        $lastArrival = $container->latestJourney?->arrived_at;
         self::require(! $lastArrival || $time->gte($lastArrival), 'occurred_at', 'Loading must be at or after the previous arrival.');
         self::require(! $container->delivered_at || $time->gte($container->delivered_at), 'occurred_at', 'Loading must be at or after the delivery date.');
-        if (! $container->latestDeparture && $container->status !== ContainerStatus::Delivered) {
+        if (! $container->latestJourney && $container->status !== ContainerStatus::Delivered) {
             $onGroundAt = ChargeClock::arrivalOf($container);
             self::require(! $onGroundAt || $time->gte($onGroundAt), 'occurred_at', 'Loading must be at or after the pickup arrival date.');
         }
@@ -176,7 +156,7 @@ class ContainerTransport
         $movement->update(['loaded_at' => $time]);
         if (! in_array($container->status, [ContainerStatus::Loaded, ContainerStatus::Delivered], true)) {
             $container->changeStatus(ContainerStatus::Loaded, $time, $user, $remarks);
-        } elseif ($container->status === ContainerStatus::Loaded && ! $container->latestDeparture) {
+        } elseif ($container->status === ContainerStatus::Loaded && ! $container->latestJourney) {
             $container->update(['loaded_at' => $time->toDateString()]);
         }
         self::logMilestone($container, $time, $user, "Loaded on {$movement->truck->registration} at {$movement->origin->name}");
@@ -202,10 +182,18 @@ class ContainerTransport
             'occurred_at', 'Review the pickup and destination before loading or departure.');
     }
 
-    public static function arrive(Container $container, ContainerMovement $movement, Carbon $time, User $user): void
+    public static function arrive(Container $container, ContainerMovement $movement, Carbon $time, User $user, bool $confirm = false): void
     {
-        self::require($movement->state() === 'in_transit', 'occurred_at', 'Record departure before arrival.');
-        self::require($time->gte($movement->departed_at), 'occurred_at', 'Arrival must be at or after departure.');
+        if ($confirm && $movement->state() === 'assigned') {
+            self::require($time->gte($movement->loaded_at ?? $movement->created_at), 'occurred_at', 'Arrival must be at or after loading or truck assignment.');
+            if (! $movement->loaded_at) {
+                // Earlier assignments can be completed once staff confirm the trip took place.
+                self::load($container, $movement, $time, $user);
+            }
+        } else {
+            self::require($movement->state() === 'in_transit', 'occurred_at', 'Record departure before arrival.');
+            self::require($time->gte($movement->departed_at), 'occurred_at', 'Arrival must be at or after departure.');
+        }
 
         $movement->update(['arrived_at' => $time]);
         $status = $movement->tripPurpose()?->arrivalStatus();
@@ -223,11 +211,10 @@ class ContainerTransport
         }
     }
 
-    private static function logMilestone(Container $container, Carbon $time, User $user, string $description, ?string $kind = null): void
+    private static function logMilestone(Container $container, Carbon $time, User $user, string $description): void
     {
         $container->statusEvents()->create([
             'field' => 'transport',
-            'from_value' => $kind,
             'to_value' => Str::limit($description, 255),
             'occurred_at' => $time,
             'recorded_by' => $user->id,

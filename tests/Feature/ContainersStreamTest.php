@@ -35,15 +35,17 @@ class ContainersStreamTest extends TestCase
         $bl = Bl::factory()->create();
         $token = $this->staffToken();
 
+        $this->stream('ops/containers', 'options', [$bl->id], $token)->assertOk()
+            ->assertJsonPath('sizes.0', '40FT')->assertJsonPath('sizes.1', '20FT')->assertJsonPath('sizes.2', 'Special');
         $this->stream('ops/containers', 'bulkAdd', [], $token, [
             'bl_id' => $bl->id,
-            'size_type' => '40HC',
-            'containers' => "CSQU3054383\nmsku9070323, 20GP, SEAL778\n\n  MSCU1234567\t",
+            'size_type' => '40FT',
+            'containers' => "CSQU3054383\nmsku9070323, 20GP, SEAL778\n\n  MSCU1234567 special\t",
         ])->assertOk()->assertJsonPath('added', 3);
 
         $containers = $bl->containers()->orderBy('container_number')->get();
         $this->assertSame(['CSQU3054383', 'MSCU1234567', 'MSKU9070323'], $containers->pluck('container_number')->all());
-        $this->assertSame(['40HC', '40HC', '20GP'], $containers->pluck('size_type')->all());
+        $this->assertSame(['40FT', 'Special', '20GP'], $containers->pluck('size_type')->all());
         $this->assertSame('SEAL778', $containers[2]->seal_number);
         $this->assertSame(ContainerStatus::OnVessel, $containers[0]->status);
         $this->assertSame(3, StatusEvent::query()->where('subject_type', (new Container)->getMorphClass())->count());

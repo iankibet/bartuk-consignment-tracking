@@ -4,6 +4,6 @@
     "roles": ["admin", "staff"],
     "children": {
         "list": { "main": "dispatch", "roles": ["admin", "staff"], "urls": ["storage", "yards", "details"] },
-        "manage": { "main": "assign", "roles": ["admin", "staff"], "urls": ["update", "load", "depart", "arrive", "handover", "cancel"] }
+        "manage": { "main": "assign", "roles": ["admin", "staff"], "urls": ["update", "load", "depart", "arrive", "upload-interchange", "cancel"] }
     }
 }

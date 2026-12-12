@@ -97,7 +97,7 @@ const editFields = computed(() => [
     { name: 'ready_for_loading_at', type: 'date', label: 'Ready for loading' },
     { name: 'loaded_at', type: 'date', label: 'Loaded' },
     { name: 'delivered_at', type: 'date', label: 'Delivered to factory' },
-    { name: 'empty_returned_at', type: 'date', label: 'Empty returned' },
+    ...(['empty_returned', 'closed'].includes(editing.value?.status) ? [{ name: 'empty_returned_at', type: 'date', label: 'Empty returned' }] : []),
     { name: 'remarshalling_free_days', type: 'number', min: 0, label: 'Remarshalling free days', helper: `Blank: the BL's (${props.bl.remarshalling_free_days ?? 'not set'}).` },
     { name: 'storage_free_days', type: 'number', min: 0, label: 'Storage free days', helper: `Blank: the BL's (${props.bl.storage_free_days ?? 'not set'}).` },
     { name: 'notes', type: 'textarea', rows: 2, label: 'Notes' },
@@ -173,7 +173,7 @@ const multiActions = [
                 </template>
                 <template #cell-location="{ row }">
                     <p>{{ row.location }}</p>
-                    <p v-if="row.transport?.state === 'assigned'" class="text-xs text-fg-muted">{{ row.transport.loaded_at ? 'Loaded · awaiting departure for' : 'Truck assigned to' }} {{ row.transport.destination }}</p>
+                    <p v-if="row.transport?.state === 'assigned'" class="text-xs text-fg-muted">{{ row.transport.loaded_at ? 'Ready for transport to' : 'Truck assigned to' }} {{ row.transport.destination }}</p>
                     <p v-if="row.transport?.eta_at" class="text-xs text-fg-muted">ETA {{ formatTransportTime(row.transport.eta_at) }} EAT</p>
                 </template>
                 <template #cell-discharged_at="{ row }">{{ fmt(row.discharged_at) }}</template>

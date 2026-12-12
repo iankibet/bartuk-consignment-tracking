@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\Bl;
 use App\Models\Container;
+use App\Models\Document;
 use App\Models\User;
 use App\Services\DailyReports;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -106,11 +109,65 @@ class ContainerTransportStreamTest extends TestCase
         $this->transport('depart', ['id' => $third], $staff)->assertOk();
         $this->stream('ops/containers', 'overview', ['tracking_status' => 'empty_return_in_transit'], $staff)
             ->assertOk()->assertJsonPath('data.data.0.status_label', 'Empty return in transit');
-        $this->transport('arrive', ['id' => $third], $staff)->assertOk();
+        config(['filesystems.documents_disk' => 'test-documents']);
+        Storage::fake('test-documents');
+        $this->uploadInterchange('arrive', ['id' => $third, 'confirm' => '1'], $staff)->assertOk();
         $this->assertSame('empty_returned', $container->fresh()->status->value);
         $this->stream('ops/containers', 'get', ['params' => [$container->id]], $staff)
             ->assertOk()->assertJsonPath('available_statuses.0.value', 'closed')->assertJsonCount(1, 'available_statuses');
+        $this->assertSame('eir.pdf', $container->interchangeFiles()->sole()->original_name);
         $this->assertSame(9, $container->statusEvents()->where('field', 'transport')->count());
+    }
+
+    public function test_ready_assignment_can_be_confirmed_without_departure_and_return_proof_can_follow(): void
+    {
+        $this->freezeTime();
+        config(['filesystems.documents_disk' => 'test-documents']);
+        Storage::fake('test-documents');
+        $staff = $this->token();
+        $bl = Bl::factory()->create(['clearance_route' => 'direct', 'released_at' => today(), 'kpa_charges_status' => 'paid']);
+        $container = Container::factory()->for($bl)->create(['status' => 'discharged', 'discharged_at' => today()]);
+        $port = $this->location($staff, 'Port', 'port');
+        $yard = $this->location($staff, 'Yard', 'yard');
+        $factory = $this->location($staff, 'Factory', 'client_site');
+        $depot = $this->location($staff, 'Depot', 'return_depot');
+        $truck = $this->stream('admin/trucks', 'save', ['registration' => 'KDC333A', 'transporter' => 'Fleet', 'is_active' => true], $staff)
+            ->assertOk()->json('truck.id');
+        $assignment = ['container_id' => $container->id, 'truck_id' => $truck, 'ready' => true];
+
+        $transfer = $this->transport('assign', [...$assignment, 'origin_id' => $port, 'destination_id' => $yard], $staff)->assertOk()->json('id');
+        $this->assertSame('loaded', $container->fresh()->status->value);
+        $hold = $bl->issues()->create(['kind' => 'hold', 'title' => 'Hold reported after loading', 'raised_at' => now()]);
+        $this->transport('depart', ['id' => $transfer], $staff)->assertUnprocessable()->assertJsonValidationErrors('occurred_at');
+        $this->transport('arrive', ['id' => $transfer, 'confirm' => '1'], $staff)->assertOk();
+        $hold->update(['status' => 'resolved']);
+        $this->assertNull($container->movements()->findOrFail($transfer)->departed_at);
+        $this->stream('ops/containers', 'overview', ['tracking_status' => 'at_yard', 'current_location' => 'Yard'], $staff)
+            ->assertOk()->assertJsonCount(1, 'data.data');
+
+        $delivery = $this->transport('assign', [...$assignment, 'origin_id' => $yard, 'destination_id' => $factory, 'departed_at' => now()->toDateTimeString()], $staff)
+            ->assertOk()->json('id');
+        $this->transport('dispatch', ['state' => 'in_transit'], $staff)->assertOk()->assertJsonCount(1, 'data.data');
+        $this->transport('storage', ['yard_id' => $yard], $staff)->assertOk()->assertJsonCount(0, 'data.data');
+        $this->transport('arrive', ['id' => $delivery, 'confirm' => '1'], $staff)->assertOk();
+        $this->transport('details', ['container_id' => $container->id], $staff)->assertOk()
+            ->assertJsonPath('return_truck_id', $truck)->assertJsonPath('pickup_id', $factory)->assertJsonPath('destination_id', null);
+
+        $return = $this->transport('assign', [...$assignment, 'origin_id' => $factory, 'destination_id' => $depot], $staff)->assertOk()->json('id');
+        $this->transport('arrive', ['id' => $return, 'confirm' => '1'], $staff)->assertOk();
+        $this->transport('details', ['container_id' => $container->id], $staff)->assertOk()
+            ->assertJsonPath('empty_returned', true)->assertJsonPath('interchange_file', null);
+        $close = ['id' => $container->id, 'status' => 'closed'];
+        $this->stream('ops/containers', 'changeStatus', $close, $staff)->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->transport('uploadInterchange', ['container_id' => $container->id], $staff)->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->uploadInterchange('uploadInterchange', ['container_id' => $container->id], $staff)->assertOk();
+        $file = $bl->documents()->sole();
+        $this->assertSame($container->id, $file->container_id);
+        $this->assertSame(Document::CONTAINER_INTERCHANGE, $file->type_name);
+        Storage::disk($file->disk)->assertExists($file->path);
+        $this->transport('details', ['container_id' => $container->id], $staff)->assertOk()
+            ->assertJsonPath('interchange_file.original_name', 'eir.pdf');
+        $this->stream('ops/containers', 'changeStatus', $close, $staff)->assertOk();
     }
 
     public function test_assignments_can_be_cancelled_and_inactive_trucks_cannot_be_assigned(): void
@@ -164,7 +221,7 @@ class ContainerTransportStreamTest extends TestCase
         $this->assertSame(today()->toDateString(), $container->fresh()->loaded_at->toDateString());
     }
 
-    public function test_multi_role_site_uses_trip_purpose_and_accepts_an_empty_handover(): void
+    public function test_multi_role_site_uses_trip_purpose_and_requires_an_empty_return_trip(): void
     {
         $this->freezeTime();
         $staff = $this->token();
@@ -199,20 +256,37 @@ class ContainerTransportStreamTest extends TestCase
         $this->transport('storage', ['yard_id' => $site], $staff)->assertOk()
             ->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.container_id', $storage->id);
         $this->transport('details', ['container_id' => $delivery->id], $staff)->assertOk()
-            ->assertJsonPath('handover_site.id', $site)->assertJsonCount(0, 'destinations');
+            ->assertJsonPath('returning_empty', true)->assertJsonCount(0, 'destinations');
 
-        $this->transport('handover', ['container_id' => $delivery->id], $this->token(User::ROLE_CLIENT, $bl->client_id))->assertForbidden();
-        $this->transport('handover', ['container_id' => $delivery->id, 'occurred_at' => now()->subMinute()->toDateTimeString()], $staff)
-            ->assertUnprocessable()->assertJsonValidationErrors('occurred_at');
-        $this->transport('handover', ['container_id' => $delivery->id, 'remarks' => 'Receipt 55'], $staff)->assertOk();
-        $this->transport('handover', ['container_id' => $delivery->id], $staff)->assertUnprocessable();
+        $return = ['container_id' => $delivery->id, 'truck_id' => $truck, 'origin_id' => $site, 'purpose' => 'empty_return', 'ready' => true];
+        $this->transport('assign', [...$return, 'destination_id' => $site], $staff)
+            ->assertUnprocessable()->assertJsonValidationErrors('destination_id');
+        $this->transport('handover', ['container_id' => $delivery->id], $staff)->assertNotFound();
+        $this->stream('ops/containers', 'changeStatus', ['id' => $delivery->id, 'status' => 'empty_returned'], $staff)
+            ->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->stream('ops/containers', 'update', [
+            'id' => $delivery->id, 'container_number' => $delivery->container_number, 'empty_returned_at' => today()->toDateString(),
+        ], $staff)->assertUnprocessable()->assertJsonValidationErrors('empty_returned_at');
+        $this->assertSame('delivered', $delivery->fresh()->status->value);
+
+        $depot = $this->location($staff, 'Empty depot', 'return_depot');
+        $id = $this->transport('assign', [...$return, 'destination_id' => $depot], $staff)->assertOk()->json('id');
+        $this->transport('arrive', ['id' => $id, 'confirm' => '1'], $staff)->assertOk();
         $this->assertSame('empty_returned', $delivery->fresh()->status->value);
-        $this->assertSame(1, $delivery->movements()->count());
-        $this->assertDatabaseHas('status_events', [
-            'subject_id' => $delivery->id, 'field' => 'transport', 'to_value' => 'Empty handed over at Inland terminal',
-        ]);
         $this->stream('ops/containers', 'get', ['params' => [$delivery->id]], $staff)
-            ->assertOk()->assertJsonPath('container.location', 'Inland terminal');
+            ->assertOk()->assertJsonPath('container.location', 'Empty depot');
+    }
+
+    public function test_previously_recorded_handovers_remain_visible(): void
+    {
+        $container = Container::factory()->create(['status' => 'empty_returned', 'empty_returned_at' => today()]);
+        $container->statusEvents()->create([
+            'field' => 'transport', 'from_value' => 'empty_handover',
+            'to_value' => 'Empty handed over at Inland terminal', 'occurred_at' => now(),
+        ]);
+
+        $this->transport('details', ['container_id' => $container->id], $this->token())->assertOk()
+            ->assertJsonPath('empty_handover.to_value', 'Empty handed over at Inland terminal');
     }
 
     private function token(string $role = User::ROLE_STAFF, ?int $clientId = null): string
@@ -229,6 +303,16 @@ class ContainerTransportStreamTest extends TestCase
     private function transport(string $action, array $data, string $token): TestResponse
     {
         return $this->stream('ops/container-transport', $action, $data, $token);
+    }
+
+    private function uploadInterchange(string $action, array $data, string $token): TestResponse
+    {
+        Auth::forgetGuards();
+
+        return $this->post('/api/streamline', [
+            'stream' => 'ops/container-transport', 'action' => $action, 'params' => [],
+            ...$data, 'file' => UploadedFile::fake()->create('eir.pdf', 10, 'application/pdf'),
+        ], ['Accept' => 'application/json', 'Authorization' => 'Bearer '.$token]);
     }
 
     private function stream(string $stream, string $action, array $data, string $token): TestResponse

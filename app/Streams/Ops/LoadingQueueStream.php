@@ -79,7 +79,7 @@ class LoadingQueueStream extends Stream
         $remarks = $data['remarks'] ?? null;
 
         $containers = DB::transaction(function () use ($ids, $to, $occurredAt, $user, $remarks) {
-            $containers = Container::query()->visibleTo($user)->with(['bl', 'openMovement', 'latestDeparture'])->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
+            $containers = Container::query()->visibleTo($user)->with(['bl', 'openMovement', 'latestJourney'])->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
             $inQueue = LoadingQueue::loadable($user)->whereIn('containers.id', $ids)->pluck('containers.id')->all();
             if ($missing = array_diff($ids, $inQueue)) {
                 $numbers = $containers->whereIn('id', $missing)->pluck('container_number')->implode(', ');
